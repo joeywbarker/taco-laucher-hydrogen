@@ -286,6 +286,12 @@ val CORE_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
     // RetroArch's Core Downloader has both; downloading "Stella" while Taco asked for "Stella 2014"
     // (or the other way round) gives a black screen.
     "atari2600" to listOf("stella2014" to "Stella 2014", "stella" to "Stella"),
+    // Gearcoleco needs the ColecoVision BIOS; blueMSX needs its Machines and Databases folders.
+    "colecovision" to listOf("gearcoleco" to "Gearcoleco", "bluemsx" to "blueMSX"),
+    "sg1000" to listOf("genesis_plus_gx" to "Genesis Plus GX", "gearsystem" to "Gearsystem", "bluemsx" to "blueMSX"),
+    "segacd" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive"),
+    "msx" to listOf("bluemsx" to "blueMSX", "fmsx" to "fMSX"),
+    "intellivision" to listOf("freeintv" to "FreeIntv"),
 )
 
 /**

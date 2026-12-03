@@ -20,6 +20,7 @@ object RetroArchPlacement {
     // A plain name (no leading dot): some phones refuse to create "hidden" files there.
     private const val FILE_NAME = "taco-launcher-retroarch.cfg"
     private const val PLACEMENT = "#@@placement@@\n"
+    private const val CORE_OPTS = "#@@coreoptions@@\n"
 
     /** Set by the RetroArch test: the next game starts with RetroArch's own settings only. */
     @Volatile var skipNext = false
@@ -223,6 +224,7 @@ object RetroArchPlacement {
         val text = buildString {
             append("# Written by Taco Launcher each time it starts a game. Your own RetroArch\n")
             append("# settings are in the file included below; change them by opening RetroArch itself.\n")
+            append(CORE_OPTS)
             append(PLACEMENT)
             append("config_save_on_exit = \"false\"\n")
             // Close Content quits RetroArch completely (it saves first). Otherwise RetroArch stays
@@ -334,15 +336,31 @@ object RetroArchPlacement {
             if (st.raAchievements) append("cheevos_enable = \"true\"\n")
             append("#include \"").append(mainConfig).append("\"\n")
         }
+        // A core that plays several consoles (Genesis Plus GX: Genesis, Master System, Game Gear)
+        // left on "Auto" can pick the wrong one. Set the right console in a core options file of
+        // this system's own, so setting Genesis never changes how Game Gear games run.
+        val forced = coreIdFromPath(intent.getStringExtra("LIBRETRO"))?.let { forcedCoreOptions(it, system.id) }.orEmpty()
         for (folder in folders) {
             val ok = runCatching {
                 val doc = findOrCreate(activity, folder) ?: error("couldn't create the file")
+                val coreOptionLines = if (forced.isEmpty()) "" else runCatching {
+                    val opt = findOrCreate(activity, folder, "taco-launcher-${system.id}.opt") ?: error("no options file")
+                    val old = runCatching {
+                        activity.contentResolver.openInputStream(opt)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    }.getOrNull().orEmpty()
+                    activity.contentResolver.openOutputStream(opt, "wt")?.use {
+                        it.write(mergeCoreOptions(old, forced).toByteArray())
+                    } ?: error("couldn't write the options file")
+                    // First value wins in RetroArch's settings files, so these beat the
+                    // per-core setting further down.
+                    "global_core_options = \"true\"\ncore_options_path = \"" + toFilePath(opt) + "\"\n"
+                }.getOrDefault("")
                 // RetroArch looks for Taco Launcher's look next to this settings file, so it goes
                 // in the same folder. If it can't be put there, the game starts the usual way.
                 val lookDir = if (lookSpec != null || tvSpec != null) runCatching {
                     HardwareLooks.place(activity, folder, coreName, gameName, lookPreset, lookGlsl)
                 }.getOrNull() else null
-                val finalText = text.replace(PLACEMENT, if (lookDir == null) normalPlacement else buildString {
+                val finalText = text.replace(CORE_OPTS, coreOptionLines).replace(PLACEMENT, if (lookDir == null) normalPlacement else buildString {
                     append(lookPlacement)
                     // RetroArch's settings folder for this game: Taco Launcher's own, so EmuDeck's
                     // per-system extras (bezels, stretched sizes, shaders) can't win over the look.
@@ -375,7 +393,7 @@ object RetroArchPlacement {
         }
     }.getOrDefault(0)
 
-    private fun findOrCreate(activity: MainActivity, tree: Uri): Uri? {
+    private fun findOrCreate(activity: MainActivity, tree: Uri, name: String = FILE_NAME): Uri? {
         val resolver = activity.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
@@ -383,10 +401,10 @@ object RetroArchPlacement {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         ), null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                if (c.getString(1) == FILE_NAME) return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+                if (c.getString(1) == name) return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
             }
         }
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
-        return DocumentsContract.createDocument(resolver, parent, "application/octet-stream", FILE_NAME)
+        return DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name)
     }
 }
