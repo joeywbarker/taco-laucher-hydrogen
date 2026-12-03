@@ -18,8 +18,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.pockettaco.salsa.FocusKick
+import com.pockettaco.salsa.MainActivity
+import com.pockettaco.salsa.ScreenMode
 
 /**
  * Google Play Prominent Disclosure shown before sending the user to Android's Accessibility
@@ -35,11 +40,26 @@ fun AccessibilityDisclosureDialog(
         withFrameNanos { }
         runCatching { acceptFocus.requestFocus() }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    // A Dialog is its own full-screen window, so it ignores the launcher's Taco padding and
+    // centres itself on the whole screen: the bottom of it ended up under the Pocket Taco.
+    // Draw it edge to edge ourselves and keep it inside the part of the screen above the Taco Line.
+    val activity = LocalContext.current as? MainActivity
+    val tacoOn = activity?.watcher?.connected?.collectAsState()?.value ?: false
+    val covered = if (activity != null && tacoOn && !ScreenMode.full.value) activity.settings.coveredFraction else 0f
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         BackHandler(onBack = onDismiss)
         val shape = RoundedCornerShape(20.dp)
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+        Box(
+            Modifier.fillMaxSize().padding(bottom = maxHeight * covered).padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
         Column(
             Modifier
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .background(Color(0xFF1C1A2B), shape)
                 .border(1.dp, Color(0x44FFFFFF), shape)
@@ -89,6 +109,8 @@ fun AccessibilityDisclosureDialog(
                     Text("Continue")
                 }
             }
+        }
+        }
         }
     }
 }
