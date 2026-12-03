@@ -103,7 +103,8 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Touch controls", "Tap and swipe through Taco Launcher's menus.", "app", "Touch"),
     SettingsSearchEntry("Touch gestures", "Swipe between consoles, hold for a menu, and hold and drag to move consoles.", "app", "Touch"),
     SettingsSearchEntry("Close and Cancel buttons in menus", "Adds on-screen Close and Cancel buttons to Taco Launcher's pop-up menus.", "app", "Touch"),
-    SettingsSearchEntry("View", "How consoles are shown on the home screen: big, small, carousel and more.", "app", "Home Screen & Consoles"),
+    SettingsSearchEntry("Theme", "Black & Gold, Neon Arcade, Video Store, Saturday Comics or Classic: the colours, background and home screen layouts.", "app", "Themes"),
+    SettingsSearchEntry("View", "How consoles are shown on the home screen: side list, big, small, carousel and more.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Lock the view", "Stops Select from switching the home screen view by accident.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Icon grid", "How many console icons fit across and down in the Big and Small views.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Background", "A built-in colour or your own picture behind Taco Launcher's menus.", "app", "Home Screen & Consoles"),
@@ -341,6 +342,10 @@ fun SettingsScreen(
 
             // ---- Launcher Look & Controls ----
             "app" -> {
+                SettingsGroup("Themes",
+                    "The overall look of Taco Launcher. Changes right away, no restart needed.") {
+                    ThemesSection()
+                }
                 SettingsGroup("Bottom bar",
                     "The strip along the bottom of the home screen and game lists: A Open, B Back, Select View, Start Menu.") {
                     ButtonGuideSettings(activity)
@@ -690,6 +695,51 @@ private fun RaChoice(activity: MainActivity, key: String, title: String, about: 
         ), v, Applies.NEXT_GAME) { v = it; activity.settings.setRaChoice(key, it) }
 }
 
+/**
+ * Pick the theme. Each theme brings its own colours and its own set of home screen layouts
+ * (what Select steps through), and remembers which layout you were on.
+ */
+@Composable
+private fun ThemesSection() {
+    val custom = com.pockettaco.salsa.Custom
+    val current = custom.theme
+    com.pockettaco.salsa.Theme.entries.forEach { t ->
+        val on = t == current
+        val pal = paletteFor(t)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color(0xFF444444), RoundedCornerShape(12.dp))
+                .focusRing(RoundedCornerShape(12.dp))
+                .clickable { if (!on) custom.theme = t }
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // A small swatch: the theme's own background with its two main colours.
+            Box(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(8.dp))) {
+                if (t == com.pockettaco.salsa.Theme.CLASSIC) Box(Modifier.matchParentSize().background(
+                    androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFF2B6BFF), Color(0xFF0B1030)))))
+                else ThemeBackdrop(t, Modifier.matchParentSize())
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val (a, b) = if (t == com.pockettaco.salsa.Theme.CLASSIC) Color(0xFF8E7CFF) to Color(0xFFFF6B6B)
+                        else pal.main to pal.bright
+                    Box(Modifier.size(14.dp).background(a, RoundedCornerShape(4.dp)))
+                    Box(Modifier.size(14.dp).background(b, RoundedCornerShape(4.dp)))
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text((if (on) "✓ " else "") + t.label + if (t == com.pockettaco.salsa.Theme.GOLD) " (default)" else "",
+                    color = Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                Text(t.about, color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+                if (on) Text("Select switches between: " + t.views.joinToString(", ") { it.label.lowercase() } + ".",
+                    color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    Text("The app icon on your phone is separate. There's a matching Black & Gold icon in App Startup & Behavior.",
+        color = Color(0xFF777777), style = MaterialTheme.typography.bodySmall)
+}
+
 /** View, background, hidden systems and a reset for the home screen's look. */
 @Composable
 private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
@@ -708,10 +758,11 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     var confirmReset by remember { mutableStateOf(false) }
 
     Text("View", color = Color.White)
-    Text("How consoles are shown on the home screen. Tip: on the home screen, Select switches the view.",
+    Text("How consoles are shown on the home screen with the ${custom.theme.label} theme. " +
+        "Tip: on the home screen, Select switches the view.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        com.pockettaco.salsa.HomeView.entries.forEach { v ->
+        custom.theme.views.forEach { v ->
             if (custom.homeView == v) Button(onClick = { custom.homeView = v }) { Text(v.label) }
             else OutlinedButton(onClick = { custom.homeView = v }) { Text(v.label) }
         }
@@ -747,6 +798,9 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
         }
     }
     Text("Background", color = Color.White)
+    if (goldLook) Text("The ${custom.theme.label} theme draws its own background. Switch to the Classic theme above " +
+        "to pick a colour or your own picture.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+    else {
     Text("A built-in colour or your own picture behind Taco Launcher's menus.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -793,6 +847,7 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     }
     Text("Any picture up to 30 MB works. It's resized to fit.", color = Color(0xFF777777),
         style = MaterialTheme.typography.bodySmall)
+    }
     if (custom.hidden.isNotEmpty()) OutlinedButton(onClick = { custom.hidden = emptySet() }) {
         Text("Show ${custom.hidden.size} hidden console(s) again")
     }
