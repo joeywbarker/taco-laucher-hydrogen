@@ -50,8 +50,8 @@ object Gold {
     val Dim = Color(0xFF9C958A)
 }
 
-/** True while the black-and-gold home screen is the chosen view (the whole app goes black then). */
-val goldLook: Boolean get() = Custom.homeView == HomeView.GOLD
+/** True while the Black & Gold theme is on (the whole app goes black then, in every layout). */
+val goldLook: Boolean get() = Custom.theme == Theme.GOLD
 
 /**
  * "Black & Gold": consoles down the left, the selected console's featured game and more games

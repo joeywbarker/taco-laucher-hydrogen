@@ -17,8 +17,25 @@ import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
 
-/** How the home screen shows systems. Select on the controller steps through these. */
-enum class HomeView(val label: String) { CAROUSEL("Carousel"), BIG("Big icons"), SMALL("Small icons"), LIST("List"), GOLD("Black & Gold") }
+/**
+ * How the home screen is laid out. Each one is a whole different way of looking at your consoles,
+ * not just a colour change. Select on the controller steps through the ones the current [Theme] offers.
+ */
+enum class HomeView(val label: String) { CAROUSEL("Carousel"), BIG("Big icons"), SMALL("Small icons"), LIST("List"), GOLD("Side list") }
+
+/**
+ * The overall look of Taco Launcher: colours, background, and which home screen layouts Select
+ * steps through. Each theme remembers its own layout, so switching back puts you where you were.
+ * Black & Gold is the newest one and the default.
+ */
+enum class Theme(val label: String, val about: String, val views: List<HomeView>) {
+    GOLD("Black & Gold",
+        "Gold on black, calm and easy to read. Starts on the side list: consoles down the left, games on the right.",
+        listOf(HomeView.GOLD, HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+    CLASSIC("Classic",
+        "Bright coloured console icons over a softly moving glow. You can pick the background colour or use your own picture.",
+        listOf(HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+}
 
 /** How a system's game list looks. Select on the controller steps through these. */
 enum class GameView(val label: String) { LIST("List"), GRID("Grid"), COMPACT("Compact") }
@@ -80,16 +97,32 @@ object Custom {
     private fun p() = prefs!!
     private fun read() = version.intValue  // registers a read so the screen updates
 
+    /** Moves everyone onto Black & Gold once (Dec 2026), keeping their old layout for Classic. */
+    private fun themeDefaultOnce() {
+        if (p().getBoolean("goldThemeDefault", false)) return
+        val old = runCatching { HomeView.valueOf(p().getString("view", "CAROUSEL")!!) }.getOrDefault(HomeView.CAROUSEL)
+        p().edit().putBoolean("goldThemeDefault", true).putBoolean("carouselDefault", true)
+            .putString("theme", Theme.GOLD.name)
+            .putString("view_${Theme.GOLD.name}", HomeView.GOLD.name)
+            .putString("view_${Theme.CLASSIC.name}", (if (old == HomeView.GOLD) HomeView.CAROUSEL else old).name)
+            .apply()
+    }
+
+    var theme: Theme
+        get() {
+            read(); themeDefaultOnce()
+            return runCatching { Theme.valueOf(p().getString("theme", Theme.GOLD.name)!!) }.getOrDefault(Theme.GOLD)
+        }
+        set(v) { p().edit().putString("theme", v.name).apply(); changed() }
+
+    /** The layout for the current theme. A layout the theme doesn't offer falls back to its first one. */
     var homeView: HomeView
         get() {
-            read()
-            // The carousel became the default (Nov 2026): switch everyone to it once.
-            if (!p().getBoolean("carouselDefault", false)) {
-                p().edit().putBoolean("carouselDefault", true).putString("view", HomeView.CAROUSEL.name).apply()
-            }
-            return runCatching { HomeView.valueOf(p().getString("view", "CAROUSEL")!!) }.getOrDefault(HomeView.CAROUSEL)
+            val t = theme
+            val v = runCatching { HomeView.valueOf(p().getString("view_${t.name}", "")!!) }.getOrNull()
+            return if (v != null && v in t.views) v else t.views.first()
         }
-        set(v) { p().edit().putString("view", v.name).apply(); changed() }
+        set(v) { val t = theme; if (v in t.views) { p().edit().putString("view_${t.name}", v.name).apply(); changed() } }
 
     /** How many icons across and down the home screen grid shows (per view); icons resize to fit. */
     fun gridColumns(v: HomeView): Int { read(); return p().getInt("cols_${v.name}", if (v == HomeView.SMALL) 5 else 3) }
@@ -104,7 +137,8 @@ object Custom {
     val GRID_COLS = 2..8
     val GRID_ROWS = 1..6
 
-    fun nextView() { homeView = HomeView.entries[(homeView.ordinal + 1) % HomeView.entries.size] }
+    /** Select: the next layout this theme offers. */
+    fun nextView() { val views = theme.views; homeView = views[(views.indexOf(homeView) + 1) % views.size] }
 
     fun gameView(id: String): GameView {
         read(); return runCatching { GameView.valueOf(p().getString("gview_$id", "LIST")!!) }.getOrDefault(GameView.LIST)
