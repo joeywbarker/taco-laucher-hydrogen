@@ -25,6 +25,7 @@ import com.pockettaco.salsa.Library
 import com.pockettaco.salsa.MainActivity
 import com.pockettaco.salsa.buttonHelperSettingsIntent
 import com.pockettaco.salsa.isMapperOn
+import com.pockettaco.salsa.mainEmulator
 import com.pockettaco.salsa.openSystemScreen
 
 /**
@@ -51,7 +52,15 @@ fun FirstRunSetup(
     var afterPicture by remember { mutableIntStateOf(3) }
     // B goes back a step (and does nothing on the first one: a launcher never closes itself).
     DisposableEffect(Unit) {
-        val handler: () -> Boolean = { if (step > 0) step--; true }
+        val handler: () -> Boolean = {
+            step = when (step) {
+                0 -> 0
+                6 -> 4
+                5 -> if (mainEmulator(activity) == null) 6 else 4
+                else -> step - 1
+            }
+            true
+        }
         activity.onBackRequest = handler
         onDispose { if (activity.onBackRequest === handler) activity.onBackRequest = null }
     }
@@ -142,6 +151,17 @@ fun FirstRunSetup(
         }
         4 -> SetupPage(
             "Step 4 of 5 · Emulators",
+            "🎮 Which emulator?",
+            "An emulator is the app that plays your games. Taco Launcher is built around RetroArch: one free app " +
+                "that plays almost every console here, and Taco Launcher's game picture, looks and hotkeys are " +
+                "made for it. We strongly recommend it.\n\n" +
+                "If you'd rather use another emulator, pick it below. You can still change the app for any " +
+                "console later in Settings.",
+        ) {
+            EmulatorChoiceCards(activity, library, first, onRetroArch = { step = 6 }, onOther = { step = 5 })
+        }
+        6 -> SetupPage(
+            "Step 4 of 5 · Emulators",
             "🎮 RetroArch and cores",
             "RetroArch plays your games. For each console it needs a \"core\" (the part that plays that console), " +
                 "which you download once inside RetroArch.\n\n" +
@@ -151,7 +171,7 @@ fun FirstRunSetup(
             GameCard("Next", "You can test these later in Settings → Setup & Backup", SETTINGS_LOOK, tile = "▶",
                 focusRequester = first) { step = 5 }
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RetroArchCheckSection(activity, library, onFixPicture = { afterPicture = 4; step = 2 })
+                RetroArchCheckSection(activity, library, onFixPicture = { afterPicture = 6; step = 2 })
             }
         }
         else -> SetupPage(

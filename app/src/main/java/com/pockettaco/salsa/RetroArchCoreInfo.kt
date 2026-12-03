@@ -6,9 +6,11 @@ package com.pockettaco.salsa
  * options Taco Launcher sets for a system before starting a game.
  */
 
-/** The cores to offer for a system: its list, or just the [current] core when it has no list. */
-fun coreChoicesFor(system: String, current: String): List<Pair<String, String>> =
-    CORE_OPTIONS[system] ?: listOf(current to current)
+/** The cores to offer for a system: its list, plus the [current] core if it isn't in the list. */
+fun coreChoicesFor(system: String, current: String): List<Pair<String, String>> {
+    val list = CORE_OPTIONS[system].orEmpty()
+    return if (list.any { it.first == current }) list else listOf(current to current) + list
+}
 
 /**
  * A BIOS note. [required] false means most games play without it. Files go in RetroArch's
@@ -23,6 +25,8 @@ private val BIOS_NOTES: Map<String, Map<String, BiosNote>> = mapOf(
     "colecovision" to mapOf(
         "gearcoleco" to BiosNote(listOf("colecovision.rom"), required = true,
             extra = "coleco.rom also works (same file, other name)."),
+        "jollycv" to BiosNote(listOf("coleco.rom"), required = true,
+            extra = "colecovision.rom is the same file under another name: copy it as coleco.rom."),
         "bluemsx" to BiosNote(listOf("Machines", "Databases"), required = true,
             extra = "These are folders, not files. RetroArch's Online Updater → Core System Files Downloader → blueMSX.zip puts them there."),
     ),
@@ -52,7 +56,8 @@ private val BIOS_NOTES: Map<String, Map<String, BiosNote>> = mapOf(
         "pcsx_rearmed" to BiosNote(listOf("scph1001.bin"), required = false),
     ),
     "ps2" to mapOf("pcsx2" to BiosNote(listOf("a PlayStation 2 BIOS (.bin)"), required = true, folder = "pcsx2/bios")),
-    "dreamcast" to mapOf("flycast" to BiosNote(listOf("dc_boot.bin"), required = false, folder = "dc")),
+    "dreamcast" to mapOf("flycast" to BiosNote(listOf("dc_boot.bin", "dc_flash.bin"), required = false, folder = "dc",
+        extra = "Use the .gdi, .cdi or .chd file, and keep a .gdi's track files in the same folder as it.")),
     "saturn" to mapOf("yabasanshiro" to BiosNote(listOf("saturn_bios.bin"), required = false)),
     "atari7800" to mapOf("prosystem" to BiosNote(listOf("7800 BIOS (U).rom"), required = false)),
     "atari5200" to mapOf("a5200" to BiosNote(listOf("5200.rom"), required = false,

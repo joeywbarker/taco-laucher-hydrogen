@@ -96,6 +96,9 @@ private fun scanList(context: Context, folder: Uri, onlySystem: GameSystem?, onP
                         subfolders += id to name
                         continue
                     }
+                    // Hidden files: "._Game.gdi" is a leftover a Mac copies next to every file. It
+                    // isn't a game, shows up as a second copy, and fails to start.
+                    if (name.startsWith(".")) continue
                     val ext = name.substringAfterLast('.', "").lowercase()
                     val base = name.substringBeforeLast('.')
                     // .zip/.7z could be any console: use a tag in the name ("# NDS")

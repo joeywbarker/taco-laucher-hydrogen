@@ -33,7 +33,7 @@ val SYSTEMS = listOf(
     GameSystem("n64", "Nintendo 64", setOf("n64", "z64", "v64")),
     GameSystem("psx", "PlayStation", setOf("cue", "chd", "pbp"), setOf("m3u", "iso", "img", "ccd")),
     GameSystem("psp", "PSP", setOf("iso", "cso")),
-    GameSystem("dreamcast", "Dreamcast", setOf("cdi", "gdi")),
+    GameSystem("dreamcast", "Dreamcast", setOf("cdi", "gdi"), setOf("chd")),
     GameSystem("saturn", "Sega Saturn", emptySet(), setOf("cue", "chd", "iso", "ccd", "mds", "m3u")),
     GameSystem("segacd", "Sega CD / Mega CD", emptySet(), setOf("cue", "chd", "iso", "m3u")),
     GameSystem("sega32x", "Sega 32X", setOf("32x"), setOf("bin")),
@@ -64,7 +64,7 @@ val SYSTEMS = listOf(
     GameSystem("atari7800", "Atari 7800", setOf("a78"), setOf("bin")),
     GameSystem("lynx", "Atari Lynx", setOf("lnx")),
     GameSystem("jaguar", "Atari Jaguar", setOf("j64", "jag")),
-    GameSystem("colecovision", "ColecoVision", setOf("col"), setOf("rom", "bin")),
+    GameSystem("colecovision", "ColecoVision", setOf("col"), setOf("cv", "rom", "bin")),
     GameSystem("intellivision", "Intellivision", setOf("int"), setOf("rom", "bin")),
     GameSystem("msx", "MSX", setOf("mx1", "mx2"), setOf("rom", "dsk")),
     GameSystem("c64", "Commodore 64", setOf("d64", "t64", "prg", "crt")),
@@ -200,8 +200,9 @@ private val NAME_HINTS = linkedMapOf(
 fun emulatorChoices(context: Context, system: GameSystem, installed: List<Emulator>): List<Emulator> {
     // Best first. Arcade: RetroArch, then MAME; Flycast only plays a few special arcade
     // boards (Naomi), so it goes last instead of grabbing ordinary arcade games.
+    val main = mainEmulator(context)
     val list = installed.filter { system.id in it.systems }
-        .sortedBy { preference(it, system.id) }.toMutableList()
+        .sortedBy { if (it.pkg == main) -1 else preference(it, system.id) }.toMutableList()
     val chosen = context.getSharedPreferences("taco", Context.MODE_PRIVATE).getString("emu_${system.id}", null)
     if (chosen != null && list.none { it.pkg == chosen }) {
         appLabel(context, chosen)?.let { list.add(0, Emulator(chosen, it, setOf(system.id))) }
@@ -209,7 +210,24 @@ fun emulatorChoices(context: Context, system: GameSystem, installed: List<Emulat
     return list
 }
 
-private fun isRetroArchApp(e: Emulator) = e.pkg.startsWith("com.retroarch") || "retroarch" in e.name.lowercase()
+/**
+ * The emulator picked on the first-run "Which emulator?" page (a package name), or null for
+ * RetroArch. Systems it plays use it unless a system or game has its own pick.
+ */
+fun mainEmulator(context: Context): String? =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).getString("mainEmulator", null)
+
+fun setMainEmulator(context: Context, pkg: String?) =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).edit().putString("mainEmulator", pkg).apply()
+
+/** True once the "Which emulator?" page has been answered. */
+fun emulatorChosen(context: Context): Boolean =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).getBoolean("emulatorChosen", false)
+
+fun setEmulatorChosen(context: Context) =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).edit().putBoolean("emulatorChosen", true).apply()
+
+fun isRetroArchApp(e: Emulator) = e.pkg.startsWith("com.retroarch") || "retroarch" in e.name.lowercase()
 
 private fun preference(e: Emulator, system: String): Int {
     val name = e.name.lowercase()
@@ -266,33 +284,86 @@ fun emulatorForGame(context: Context, game: Game, installed: List<Emulator>): Em
     return currentEmulator(context, game.system, installed)
 }
 
-/** RetroArch cores you can pick between for a system (id to name). The first is the usual one. */
+/**
+ * RetroArch cores you can pick between for a system (id to name). The first is the usual one.
+ * Ids are the file names in RetroArch's Android Core Downloader (buildbot.libretro.com,
+ * android arm64-v8a); names are what it shows in brackets.
+ */
+private val GB_CORES = listOf("mgba" to "mGBA", "gambatte" to "Gambatte", "sameboy" to "SameBoy", "gearboy" to "Gearboy",
+    "tgbdual" to "TGB Dual", "DoubleCherryGB" to "DoubleCherryGB")
+private val PCE_CORES = listOf("mednafen_pce_fast" to "Beetle PCE Fast", "mednafen_pce" to "Beetle PCE",
+    "mednafen_supergrafx" to "Beetle SuperGrafx", "geargrafx" to "Geargrafx")
 val CORE_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
     "arcade" to listOf("fbneo" to "FinalBurn Neo", "mame2003_plus" to "MAME 2003-Plus", "mame2010" to "MAME 2010",
-        "mame" to "MAME (current)", "mame2003" to "MAME 2003", "fbalpha2012" to "FB Alpha 2012"),
-    "neogeo" to listOf("fbneo" to "FinalBurn Neo", "mame2003_plus" to "MAME 2003-Plus", "geolith" to "Geolith"),
-    "nes" to listOf("fceumm" to "FCEUmm", "nestopia" to "Nestopia", "mesen" to "Mesen", "quicknes" to "QuickNES"),
-    "snes" to listOf("snes9x" to "Snes9x", "bsnes" to "bsnes", "snes9x2010" to "Snes9x 2010"),
-    "gba" to listOf("mgba" to "mGBA", "vbam" to "VBA-M", "gpsp" to "gpSP"),
-    "gb" to listOf("mgba" to "mGBA", "gambatte" to "Gambatte", "sameboy" to "SameBoy", "gearboy" to "Gearboy"),
-    "gbc" to listOf("mgba" to "mGBA", "gambatte" to "Gambatte", "sameboy" to "SameBoy", "gearboy" to "Gearboy"),
-    "genesis" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive"),
-    "sms" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive", "gearsystem" to "Gearsystem"),
-    "gg" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive", "gearsystem" to "Gearsystem"),
-    "psx" to listOf("swanstation" to "SwanStation", "pcsx_rearmed" to "PCSX ReARMed", "mednafen_psx" to "Beetle PSX"),
-    "n64" to listOf("mupen64plus_next" to "Mupen64Plus-Next", "parallel_n64" to "ParaLLEl N64"),
-    "nds" to listOf("melonds" to "melonDS", "melondsds" to "melonDS DS", "desmume" to "DeSmuME"),
-    "pce" to listOf("mednafen_pce_fast" to "Beetle PCE Fast", "mednafen_pce" to "Beetle PCE"),
+        "mamearcade" to "MAME - Current", "mame2016" to "MAME 2016", "mame2015" to "MAME 2015", "mame2003" to "MAME 2003",
+        "mame2003_midway" to "MAME 2003 Midway", "mame2000" to "MAME 2000", "hbmame" to "HBMAME",
+        "fbalpha2012" to "FB Alpha 2012", "fbalpha2012_cps1" to "FB Alpha 2012 CPS-1",
+        "fbalpha2012_cps2" to "FB Alpha 2012 CPS-2", "fbalpha2012_cps3" to "FB Alpha 2012 CPS-3"),
+    "neogeo" to listOf("fbneo" to "FinalBurn Neo", "mame2003_plus" to "MAME 2003-Plus", "geolith" to "Geolith",
+        "fbalpha2012_neogeo" to "FB Alpha 2012 Neo Geo"),
+    "nes" to listOf("fceumm" to "FCEUmm", "nestopia" to "Nestopia", "mesen" to "Mesen", "quicknes" to "QuickNES",
+        "fixnes" to "FixNES"),
+    "fds" to listOf("fceumm" to "FCEUmm", "nestopia" to "Nestopia", "mesen" to "Mesen"),
+    "snes" to listOf("snes9x" to "Snes9x", "bsnes" to "bsnes", "snes9x2010" to "Snes9x 2010",
+        "snes9x2005_plus" to "Snes9x 2005 Plus", "snes9x2005" to "Snes9x 2005", "snes9x2002" to "Snes9x 2002",
+        "bsnes_hd_beta" to "bsnes-hd beta", "bsnes2014_performance" to "bsnes 2014 Performance",
+        "bsnes_mercury_performance" to "bsnes-mercury Performance", "mednafen_supafaust" to "Beetle Supafaust",
+        "mesen2" to "Mesen2"),
+    "gba" to listOf("mgba" to "mGBA", "vbam" to "VBA-M", "gpsp" to "gpSP", "vba_next" to "VBA Next",
+        "mednafen_gba" to "Beetle GBA", "skyemu" to "SkyEmu", "meteor" to "Meteor"),
+    "gb" to GB_CORES,
+    "gbc" to GB_CORES,
+    "genesis" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive", "blastem" to "BlastEm",
+        "genesis_plus_gx_wide" to "Genesis Plus GX Wide", "clownmdemu" to "ClownMDEmu"),
+    "sms" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive", "gearsystem" to "Gearsystem",
+        "smsplus" to "SMS Plus GX", "genesis_plus_gx_wide" to "Genesis Plus GX Wide"),
+    "gg" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive", "gearsystem" to "Gearsystem",
+        "smsplus" to "SMS Plus GX"),
+    "sg1000" to listOf("genesis_plus_gx" to "Genesis Plus GX", "gearsystem" to "Gearsystem", "bluemsx" to "blueMSX"),
+    "segacd" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive",
+        "genesis_plus_gx_wide" to "Genesis Plus GX Wide", "clownmdemu" to "ClownMDEmu"),
+    "sega32x" to listOf("picodrive" to "PicoDrive"),
+    "saturn" to listOf("yabasanshiro" to "YabaSanshiro", "yabause" to "Yabause", "mednafen_saturn" to "Beetle Saturn",
+        "ymir" to "Ymir"),
+    "dreamcast" to listOf("flycast" to "Flycast"),
+    "psx" to listOf("swanstation" to "SwanStation", "pcsx_rearmed" to "PCSX ReARMed", "mednafen_psx" to "Beetle PSX",
+        "mednafen_psx_hw" to "Beetle PSX HW"),
+    // pcsx2 is the file name of the core RetroArch now calls LRPS2.
+    "ps2" to listOf("pcsx2" to "LRPS2", "armsx2" to "ARMSX2", "pcee2" to "PCEE2", "play" to "Play!"),
+    "psp" to listOf("ppsspp" to "PPSSPP"),
+    // On Android, Mupen64Plus-Next comes as a GLES3 and a GLES2 build (there's no plain one).
+    "n64" to listOf("mupen64plus_next_gles3" to "Mupen64Plus-Next", "mupen64plus_next_gles2" to "Mupen64Plus-Next GLES2",
+        "parallel_n64" to "ParaLLEl N64"),
+    "nds" to listOf("melonds" to "melonDS", "melondsds" to "melonDS DS", "desmume" to "DeSmuME",
+        "desmume2015" to "DeSmuME 2015", "noods" to "NooDS"),
+    "3ds" to listOf("citra" to "Citra", "citra2018" to "Citra 2018", "panda3ds" to "Panda3DS"),
+    "gc" to listOf("dolphin" to "Dolphin"),
+    "wii" to listOf("dolphin" to "Dolphin"),
+    "pce" to PCE_CORES,
+    "pcecd" to PCE_CORES,
+    "ngp" to listOf("mednafen_ngp" to "Beetle NeoPop", "race" to "RACE"),
+    "virtualboy" to listOf("mednafen_vb" to "Beetle VB"),
+    "pokemini" to listOf("pokemini" to "PokeMini"),
+    "ws" to listOf("mednafen_wswan" to "Beetle WonderSwan"),
+    "wsc" to listOf("mednafen_wswan" to "Beetle WonderSwan"),
     // RetroArch's Core Downloader has both; downloading "Stella" while Taco asked for "Stella 2014"
     // (or the other way round) gives a black screen.
-    "atari2600" to listOf("stella2014" to "Stella 2014", "stella" to "Stella"),
-    // Gearcoleco needs the ColecoVision BIOS; blueMSX needs its Machines and Databases folders.
-    "colecovision" to listOf("gearcoleco" to "Gearcoleco", "bluemsx" to "blueMSX"),
-    "sg1000" to listOf("genesis_plus_gx" to "Genesis Plus GX", "gearsystem" to "Gearsystem", "bluemsx" to "blueMSX"),
-    "segacd" to listOf("genesis_plus_gx" to "Genesis Plus GX", "picodrive" to "PicoDrive"),
-    "msx" to listOf("bluemsx" to "blueMSX", "fmsx" to "fMSX"),
+    "atari2600" to listOf("stella2014" to "Stella 2014", "stella" to "Stella", "stella2023" to "Stella 2023"),
+    "atari5200" to listOf("a5200" to "a5200", "atari800" to "Atari800"),
+    "atari7800" to listOf("prosystem" to "ProSystem"),
+    "lynx" to listOf("handy" to "Handy", "mednafen_lynx" to "Beetle Lynx", "holani" to "Holani", "gearlynx" to "Gearlynx"),
+    "jaguar" to listOf("virtualjaguar" to "Virtual Jaguar"),
+    // Gearcoleco and JollyCV need the ColecoVision BIOS; blueMSX needs its Machines and Databases folders.
+    "colecovision" to listOf("gearcoleco" to "Gearcoleco", "jollycv" to "JollyCV", "bluemsx" to "blueMSX"),
     "intellivision" to listOf("freeintv" to "FreeIntv"),
+    "msx" to listOf("bluemsx" to "blueMSX", "fmsx" to "fMSX", "openmsx" to "openMSX"),
+    "c64" to listOf("vice_x64" to "VICE x64", "vice_x64sc" to "VICE x64sc", "frodo" to "Frodo"),
+    "3do" to listOf("opera" to "Opera"),
+    "gw" to listOf("gw" to "Game & Watch"),
 )
+
+/** Core ids from older versions that don't exist in RetroArch for Android, and what replaced them. */
+private val RENAMED_CORES = mapOf("mupen64plus_next" to "mupen64plus_next_gles3", "mame" to "mamearcade")
 
 /**
  * The RetroArch core to use: the one picked for this game, else the one picked for its
@@ -300,9 +371,9 @@ val CORE_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
  */
 fun coreFor(context: Context, system: String, gameFile: String? = null): String {
     val prefs = context.getSharedPreferences("taco", Context.MODE_PRIVATE)
-    return gameFile?.let { prefs.getString("core_game_$system|$it", null) }
+    val saved = gameFile?.let { prefs.getString("core_game_$system|$it", null) }
         ?: prefs.getString("core_$system", null)
-        ?: RETROARCH_CORES[system] ?: "mgba"
+    return saved?.let { RENAMED_CORES[it] ?: it } ?: RETROARCH_CORES[system] ?: "mgba"
 }
 
 /** Emulators to suggest on a phone that has none. RetroArch first: it plays almost everything. */
@@ -402,7 +473,7 @@ private fun retroArchActivity(context: Context, emu: Emulator): ComponentName? {
 
 private val RETROARCH_CORES = mapOf(
     "gb" to "mgba", "gbc" to "mgba", "gba" to "mgba", "nes" to "fceumm",
-    "snes" to "snes9x", "n64" to "mupen64plus_next", "nds" to "melonds",
+    "snes" to "snes9x", "n64" to "mupen64plus_next_gles3", "nds" to "melonds",
     "genesis" to "genesis_plus_gx", "sms" to "genesis_plus_gx", "gg" to "genesis_plus_gx",
     "pce" to "mednafen_pce_fast", "ngp" to "mednafen_ngp", "psx" to "swanstation", "psp" to "ppsspp",
     "dreamcast" to "flycast", "saturn" to "yabasanshiro", "segacd" to "genesis_plus_gx",
