@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
         runCatching { if (tiltOn) tilt.disable() }
         runCatching { unregisterReceiver(screenOff) }
         ProBilling.end()
+        PlayUpdater.end()
         super.onDestroy()
     }
 
@@ -121,6 +122,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         settings = Settings(this)
         ProBilling.init(this)
+        PlayUpdater.init(this)
         if (savedInstanceState == null && settings.setupDone) {
             settings.launchCount += 1
         }
@@ -203,6 +205,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ProBilling.onResume()
+        PlayUpdater.onResume()
     }
     override fun onStop() {
         watcher.stop()

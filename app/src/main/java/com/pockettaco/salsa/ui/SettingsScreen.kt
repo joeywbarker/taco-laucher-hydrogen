@@ -151,7 +151,8 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("RetroArch and cores", "Test each console to check RetroArch has the core it needs.", "help", "Setup & Backup"),
     SettingsSearchEntry("Backup & restore", "Save your settings to a file, or load them back.", "help", "Setup & Backup"),
     SettingsSearchEntry("Taco Pro", "Optional one-time upgrade for extra animated backdrops, retro UI sound packs, and Pro badge.", "help", "About"),
-    SettingsSearchEntry("About", "Version, Taco Pro upgrade, and credits.", "help", "Setup & Backup"),
+    SettingsSearchEntry("Check for updates", "Check Google Play for a newer version of Taco Launcher.", "help", "About"),
+    SettingsSearchEntry("About", "Version, updates, Taco Pro upgrade, and credits.", "help", "Setup & Backup"),
 )
 
 /** "Tab > Section" for a search result. */
@@ -1002,6 +1003,65 @@ private fun AboutSection(activity: MainActivity) {
         }
     }
     Text("🌮 Taco Launcher ${version ?: ""}", color = Color(0xFFFFD25A), fontWeight = FontWeight.Bold)
+    val updateChecking = com.pockettaco.salsa.PlayUpdater.checking
+    val updateAvailable = com.pockettaco.salsa.PlayUpdater.updateAvailable
+    val updateDownloading = com.pockettaco.salsa.PlayUpdater.downloading
+    val updateProgress = com.pockettaco.salsa.PlayUpdater.downloadProgress
+    val updateReady = com.pockettaco.salsa.PlayUpdater.readyToInstall
+    val updateStatus = com.pockettaco.salsa.PlayUpdater.statusMessage
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0x14FFFFFF), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("App updates", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Updates are delivered automatically by Google Play. You can also check right now.",
+            color = Color(0xFFAAAAAA),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (updateDownloading) {
+            if (updateProgress != null) {
+                LinearProgressIndicator(
+                    progress = { updateProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                when {
+                    updateReady -> com.pockettaco.salsa.PlayUpdater.completeUpdate()
+                    updateAvailable -> com.pockettaco.salsa.PlayUpdater.startUpdate()
+                    else -> com.pockettaco.salsa.PlayUpdater.checkForUpdates(userTriggered = true)
+                }
+            },
+            enabled = !updateChecking && !updateDownloading,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("check_for_updates_button"),
+        ) {
+            Text(
+                when {
+                    updateReady -> "Restart to install update"
+                    updateDownloading -> "Downloading update…"
+                    updateChecking -> "Checking Google Play…"
+                    updateAvailable -> "Update now via Google Play"
+                    else -> "Check for updates"
+                }
+            )
+        }
+        if (updateStatus != null) {
+            Text(
+                updateStatus,
+                color = if (updateReady || updateStatus.startsWith("✓")) Color(0xFF4CFF9A) else Color(0xFFFFD25A),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
     Text("Designed by: Joey Wayne Erickson (2026)", color = Color.White)
     Text("Source code & community:", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

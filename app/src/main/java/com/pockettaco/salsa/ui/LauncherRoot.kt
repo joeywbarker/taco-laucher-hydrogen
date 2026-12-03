@@ -199,6 +199,32 @@ fun LauncherRoot(activity: MainActivity) {
                     },
                 )
             }
+            if (mounted && setupDone && splashGone && PlayUpdater.readyToInstall && !activity.gameWindowOpen.value) {
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .padding(horizontal = 16.dp, vertical = 34.dp)
+                        .fillMaxWidth()
+                        .background(Color(0xEE1C1A2B), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "✓ Update ready to install",
+                        color = Color(0xFF4CFF9A),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { PlayUpdater.completeUpdate() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Restart")
+                    }
+                }
+            }
           }
         }
       }
