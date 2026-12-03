@@ -19,30 +19,32 @@ import kotlin.math.min
 
 /**
  * How the home screen is laid out. Each one is a whole different way of looking at your consoles,
- * not just a colour change. Select on the controller steps through the ones the current [Theme] offers.
+ * not just a colour change. Select on the controller steps through all of them, across every theme.
  */
-enum class HomeView(val label: String) { CAROUSEL("Carousel"), BIG("Big icons"), SMALL("Small icons"), LIST("List"), GOLD("Side list") }
+enum class HomeView(val label: String) {
+    CAROUSEL("Carousel"), BIG("Big icons"), SMALL("Small icons"), LIST("List"), GOLD("Side list"),
+    NEON("Neon rings"), STORE("Rental shelf"), COMIC("Comic page"),
+}
 
 /**
- * The overall look of Taco Launcher: colours, background, and which home screen layouts Select
- * steps through. Each theme remembers its own layout, so switching back puts you where you were.
- * Black & Gold is the newest one and the default.
+ * The overall look of Taco Launcher. Black & Gold, Neon Arcade, Video Store and Saturday Comics each
+ * have their own home screen layout; Classic has four. Black & Gold is the default.
  */
 enum class Theme(val label: String, val about: String, val views: List<HomeView>) {
     GOLD("Black & Gold",
-        "Gold on black, calm and easy to read. Starts on the side list: consoles down the left, games on the right.",
-        listOf(HomeView.GOLD, HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+        "Gold on black, calm and easy to read. Consoles down the left, the selected console's games on the right.",
+        listOf(HomeView.GOLD)),
     NEON("Neon Arcade",
-        "Hot pink and cyan glowing on black, with a faint arcade grid behind it.",
-        listOf(HomeView.GOLD, HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+        "Flashy arcade neon. Glowing rings to pick a console, a glowing strip of covers, and neon buttons over a grid floor.",
+        listOf(HomeView.NEON)),
     VIDEO_STORE("Video Store",
-        "Teal shelves, ticket yellow and hot pink, like a 90s video rental shop on a Friday night.",
-        listOf(HomeView.GOLD, HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+        "A 90s rental shop. Ticket-stub console tabs, a shelf of tapes, big colourful buttons and a now playing counter.",
+        listOf(HomeView.STORE)),
     COMIC("Saturday Comics",
-        "Comic book purple and teal with yellow and pink pops, and halftone dots behind it.",
-        listOf(HomeView.GOLD, HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+        "A 90s comic book. A cartoon title banner, chunky console buttons, a grid of covers and a tab bar along the bottom.",
+        listOf(HomeView.COMIC)),
     CLASSIC("Classic",
-        "Bright coloured console icons over a softly moving glow. You can pick the background colour or use your own picture.",
+        "Bright coloured console icons over a softly moving glow. Pick a background colour or your own picture.",
         listOf(HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
 }
 
@@ -146,8 +148,15 @@ object Custom {
     val GRID_COLS = 2..8
     val GRID_ROWS = 1..6
 
-    /** Select: the next layout this theme offers. */
-    fun nextView() { val views = theme.views; homeView = views[(views.indexOf(homeView) + 1) % views.size] }
+    /** Select: the next look, moving on to the next theme after this theme's last layout. */
+    fun nextView() {
+        // Every theme and layout in one loop, so each press is a whole new look.
+        val all = Theme.entries.flatMap { t -> t.views.map { t to it } }
+        val i = all.indexOf(theme to homeView)
+        val (t, v) = all[(i + 1) % all.size]
+        if (t != theme) theme = t
+        homeView = v
+    }
 
     fun gameView(id: String): GameView {
         read(); return runCatching { GameView.valueOf(p().getString("gview_$id", "LIST")!!) }.getOrDefault(GameView.LIST)

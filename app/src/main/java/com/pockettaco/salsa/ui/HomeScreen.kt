@@ -149,7 +149,7 @@ fun HomeScreen(
             null -> {
                 // Name and details on one line, to save room (the Taco covers a lot of screen).
                 // Black & Gold shows the console's name in its own big heading instead.
-                if (view != HomeView.GOLD) androidx.compose.foundation.layout.BoxWithConstraints(
+                if (view in setOf(HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)) androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val tf = fitFont(title, maxWidth * 0.55f, 20f, 12f)
@@ -311,6 +311,16 @@ private fun SystemsView(
     val addTitle = "Add your games"
     val addSub = if (scan.hasFolder) "No games found in that folder" else "Pick your games folder once"
 
+    if (view == HomeView.NEON || view == HomeView.STORE || view == HomeView.COMIC) {
+        val actions = HomeActions(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
+        when (view) {
+            HomeView.NEON -> NeonHome(actions)
+            HomeView.STORE -> StoreHome(actions)
+            else -> ComicHome(actions)
+        }
+        return
+    }
     if (view == HomeView.GOLD) {
         GoldHome(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
             onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)

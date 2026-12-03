@@ -731,11 +731,12 @@ private fun ThemesSection() {
                 Text((if (on) "✓ " else "") + t.label + if (t == com.pockettaco.salsa.Theme.GOLD) " (default)" else "",
                     color = Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 Text(t.about, color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
-                if (on) Text("Select switches between: " + t.views.joinToString(", ") { it.label.lowercase() } + ".",
-                    color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
+
             }
         }
     }
+    Text("Tip: on the home screen, Select steps through every theme and layout, one press at a time.",
+        color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
     Text("The app icon on your phone is separate. There's a matching Black & Gold icon in App Startup & Behavior.",
         color = Color(0xFF777777), style = MaterialTheme.typography.bodySmall)
 }
@@ -757,6 +758,7 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     }
     var confirmReset by remember { mutableStateOf(false) }
 
+    if (custom.theme.views.size > 1) {
     Text("View", color = Color.White)
     Text("How consoles are shown on the home screen with the ${custom.theme.label} theme. " +
         "Tip: on the home screen, Select switches the view.",
@@ -766,6 +768,7 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
             if (custom.homeView == v) Button(onClick = { custom.homeView = v }) { Text(v.label) }
             else OutlinedButton(onClick = { custom.homeView = v }) { Text(v.label) }
         }
+    }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
