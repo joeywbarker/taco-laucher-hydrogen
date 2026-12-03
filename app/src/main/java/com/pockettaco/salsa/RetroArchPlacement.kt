@@ -21,6 +21,9 @@ object RetroArchPlacement {
     private const val FILE_NAME = "taco-launcher-retroarch.cfg"
     private const val PLACEMENT = "#@@placement@@\n"
 
+    /** Set by the RetroArch test: the next game starts with RetroArch's own settings only. */
+    @Volatile var skipNext = false
+
     /** Why the last settings file couldn't be written, for the note shown at launch. */
     @Volatile var lastError: String? = null
 

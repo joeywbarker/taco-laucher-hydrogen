@@ -283,6 +283,9 @@ val CORE_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
     "n64" to listOf("mupen64plus_next" to "Mupen64Plus-Next", "parallel_n64" to "ParaLLEl N64"),
     "nds" to listOf("melonds" to "melonDS", "melondsds" to "melonDS DS", "desmume" to "DeSmuME"),
     "pce" to listOf("mednafen_pce_fast" to "Beetle PCE Fast", "mednafen_pce" to "Beetle PCE"),
+    // RetroArch's Core Downloader has both; downloading "Stella" while Taco asked for "Stella 2014"
+    // (or the other way round) gives a black screen.
+    "atari2600" to listOf("stella2014" to "Stella 2014", "stella" to "Stella"),
 )
 
 /**

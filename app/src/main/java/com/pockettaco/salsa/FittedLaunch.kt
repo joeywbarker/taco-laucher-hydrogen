@@ -35,7 +35,10 @@ fun startFitted(activity: MainActivity, intent: Intent, system: GameSystem? = nu
     }
     val retroArch = intent.component?.className?.contains("RetroActivity") == true
     if (system != null) {
-        if (retroArch && activity.settings.retroArchFullScreen) {
+        // A test can ask for RetroArch's own settings once, to tell "the core doesn't load" apart
+        // from "Taco Launcher's picture settings hide the game".
+        val skipPlacement = RetroArchPlacement.skipNext.also { RetroArchPlacement.skipNext = false }
+        if (retroArch && activity.settings.retroArchFullScreen && !skipPlacement) {
             activity.settings.folderFor(system.id)?.let { f ->
                 if (!canStillRead(activity, f)) android.widget.Toast.makeText(activity,
                     "🌮 Taco Launcher lost access to your ${system.name} folder (this happens after reinstalling). " +
@@ -96,6 +99,33 @@ fun buttonHelperSettingsIntent(context: android.content.Context): Intent {
         android.content.ComponentName(context, ButtonMapperService::class.java).flattenToString())
     return if (direct.resolveActivity(context.packageManager) != null) direct
     else Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+}
+
+/**
+ * Opens an app full screen in a fresh task. Used for RetroArch's own menu (Core Downloader):
+ * [openAppFitted] goes through the pop-up window path, which is why RetroArch opened windowed,
+ * and it brought back RetroArch's old task instead of starting clean.
+ */
+fun openAppFullScreen(activity: MainActivity, pkg: String) {
+    val intent = activity.packageManager.getLaunchIntentForPackage(pkg) ?: return
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    val options = ActivityOptions.makeBasic()
+    // 1 = full screen window mode (hidden method, called by name), so Samsung can't reuse a pop-up window.
+    runCatching {
+        ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            .invoke(options, 1)
+    }
+    runCatching { activity.startActivity(intent, options.toBundle()) }
+        .onFailure { runCatching { activity.startActivity(intent) } }
+}
+
+/**
+ * Android's App info page for an app, where Force stop is. Since Android 14 one app can no longer
+ * close another, so this is the only reliable way to clear a stuck RetroArch.
+ */
+fun openAppInfo(activity: MainActivity, pkg: String) {
+    openSystemScreen(activity, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.parse("package:$pkg")))
 }
 
 /** Opens an installed app by package name, fitted when Taco mode is on. */
