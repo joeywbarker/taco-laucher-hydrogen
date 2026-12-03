@@ -139,6 +139,16 @@ object RetroArchPlacement {
                     shape, NATIVE_RES[system.id])
             else null
         fun f(v: Float) = String.format(java.util.Locale.US, "%.6f", v)
+        // RetroArch 1.22 adds the leftover space times its "anchor" to a custom box's x and y, so a box we
+        // already centred (the DS's two screens, tall arcade games) moved right by that much
+        // again and went off the screen's edge. Anchor 0 means "no extra shift": the box lands
+        // exactly where we put it, on old and new RetroArch alike.
+        fun StringBuilder.exactBox() {
+            for (prefix in listOf("video_viewport_bias_portrait_", "video_viewport_bias_")) {
+                append(prefix).append("x = \"0.000000\"\n")
+                append(prefix).append("y = \"0.000000\"\n")
+            }
+        }
         // Where the picture goes, the usual way (no real-hardware look).
         val normalPlacement = buildString {
             append("video_scale_integer = \"false\"\n")
@@ -148,6 +158,7 @@ object RetroArchPlacement {
                 append("custom_viewport_y = \"").append(custom.top.toInt()).append("\"\n")
                 append("custom_viewport_width = \"").append(custom.width().toInt()).append("\"\n")
                 append("custom_viewport_height = \"").append(custom.height().toInt()).append("\"\n")
+                exactBox()
             } else if (layout == Layout.TALL) {
                 // An exact box: RetroArch's "custom" picture size (number 23 in its list).
                 append("aspect_ratio_index = \"23\"\n")
@@ -155,6 +166,7 @@ object RetroArchPlacement {
                 append("custom_viewport_y = \"").append((r.top * h).toInt()).append("\"\n")
                 append("custom_viewport_width = \"").append((r.width() * w).toInt()).append("\"\n")
                 append("custom_viewport_height = \"").append((r.height() * h).toInt()).append("\"\n")
+                exactBox()
             } else {
                 val picH = r.height() * h
                 val bias = when {
@@ -214,6 +226,7 @@ object RetroArchPlacement {
                 append("custom_viewport_y = \"").append(boxTop.toInt()).append("\"\n")
                 append("custom_viewport_width = \"").append(w.toInt()).append("\"\n")
                 append("custom_viewport_height = \"").append(boxH).append("\"\n")
+                exactBox()
                 // The looks are written for RetroArch's Vulkan video driver (all phones with
                 // Vulkan; the S26 Ultra has it). Only for this game: the next game uses yours.
                 append("video_driver = \"vulkan\"\n")
