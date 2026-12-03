@@ -19,25 +19,29 @@ fun coreDisplayName(system: String, core: String): String =
     CORE_OPTIONS[system]?.firstOrNull { it.first == core }?.second ?: core
 
 /**
- * Whether a RetroArch core has played a game on this phone. Android doesn't let one app look inside
+ * Whether a system has worked with a core on this phone. Android doesn't let one app look inside
  * another app's private files, so Taco Launcher can't see RetroArch's cores; a test game tells us.
- * Kept per RetroArch app, since reinstalling RetroArch loses its cores.
+ * Kept per RetroArch app, system and core: a core that works for Genesis says nothing about
+ * Game Gear, and reinstalling RetroArch loses its cores.
  */
-private fun coreKey(pkg: String, core: String) = "coreWorks_${pkg}_$core"
-fun coreKnownWorking(context: Context, pkg: String, core: String) =
-    context.getSharedPreferences("taco", Context.MODE_PRIVATE).getBoolean(coreKey(pkg, core), false)
-private fun setCoreWorking(context: Context, pkg: String, core: String, works: Boolean) =
-    context.getSharedPreferences("taco", Context.MODE_PRIVATE).edit().putBoolean(coreKey(pkg, core), works).apply()
+enum class TestResult { NONE, WORKING, MISPLACED, NOT_WORKING }
+private fun resultKey(pkg: String, system: String, core: String) = "sysTest_${pkg}_${system}_$core"
+fun testResult(context: Context, pkg: String, system: String, core: String): TestResult =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).getString(resultKey(pkg, system, core), null)
+        ?.let { v -> TestResult.entries.firstOrNull { it.name == v } } ?: TestResult.NONE
+private fun setTestResult(context: Context, pkg: String, system: String, core: String, r: TestResult) =
+    context.getSharedPreferences("taco", Context.MODE_PRIVATE).edit().putString(resultKey(pkg, system, core), r.name).apply()
 
 /**
  * RetroArch and cores check: is RetroArch installed, and for each system that has games, which
- * core it uses and whether it has played a game yet. A Test button starts a game; when you come
- * back, it asks whether it played, and shows the exact steps to download the core if not.
+ * core it uses and whether it works. Each system is one row; tapping it opens its Test button,
+ * core and test game choices, BIOS note and fix steps. When you come back from a test, it asks
+ * whether it worked.
  */
 @Composable
 fun RetroArchCheckSection(
     activity: MainActivity, library: Library, first: FocusRequester? = null,
-    /** Opens the Game picture screen, for "it played, but the picture is in the wrong place". */
+    /** Opens the Game picture screen, for "it works, but the picture is in the wrong place". */
     onFixPicture: (() -> Unit)? = null,
 ) {
     var tick by remember { mutableIntStateOf(0) }
@@ -45,21 +49,16 @@ fun RetroArchCheckSection(
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); tick++ } }
     val installed = remember(tick) { installedEmulators(activity) }
     val retroArch = installed.firstOrNull { isRetroArchPkg(it) }
-    // The system being tested, waiting for "did it play?", and the game it started.
+    // The system being tested, waiting for "did it work?", and the game it started.
     var testing by remember { mutableStateOf<GameSystem?>(null) }
     var testingGame by remember { mutableStateOf<Game?>(null) }
     // The game picked for each system's test (system id to game); the first game if none.
     var testGames by remember { mutableStateOf(mapOf<String, Game>()) }
-    // Which list is open: system id to "core" or "game".
-    var picker by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // Systems that didn't play: show the download steps.
-    var failed by remember { mutableStateOf(setOf<String>()) }
-    // Systems that played but whose picture was in the wrong place: offer the Game picture screen.
-    var misplaced by remember { mutableStateOf(setOf<String>()) }
-    // A Test button pressed once asks for a second press (so a quick double tap can't start a
-    // game by accident); the system it's waiting on, and when.
-    var armed by remember { mutableStateOf<String?>(null) }
-    var armedAt by remember { mutableLongStateOf(0L) }
+    // The open row (system id), and which list is open in it: "core" or "game".
+    var open by remember { mutableStateOf<String?>(null) }
+    var picker by remember { mutableStateOf<String?>(null) }
+    // When the last test started: a second tap in the same moment doesn't start it twice.
+    var lastStart by remember { mutableLongStateOf(0L) }
     // The answers only work once you're back from the game (and a moment after), so taps made
     // while the game was starting can't answer for you.
     var answersFrom by remember { mutableLongStateOf(Long.MAX_VALUE) }
@@ -81,6 +80,8 @@ fun RetroArchCheckSection(
     }
     var firstUsed = false
     fun focusFirst(): FocusRequester? = if (!firstUsed && first != null) { firstUsed = true; first } else null
+    val grey = Color(0xFFAAAAAA)
+    val yellow = Color(0xFFFFD25A)
 
     if (retroArch == null) {
         GameCard("⚠ RetroArch isn't installed: Get RetroArch (free)",
@@ -94,13 +95,16 @@ fun RetroArchCheckSection(
     val systems = library.filter { it.value.isNotEmpty() }.entries.sortedByDescending { it.value.size }
     if (systems.isEmpty()) {
         Text("No games found yet, so there's nothing to test. Pick your games folder first and this fills in.",
-            color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+            color = grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         return
     }
 
     fun startTest(sys: GameSystem, game: Game, plain: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastStart < 1500) return
+        lastStart = now
         testing = sys; testingGame = game
-        answersFrom = System.currentTimeMillis() + 5000
+        answersFrom = now + 5000
         // "plain": RetroArch's own settings, without Taco Launcher's picture/hotkey file.
         RetroArchPlacement.skipNext = plain
         playGameNow(activity, game)
@@ -111,129 +115,128 @@ fun RetroArchCheckSection(
         val game = testingGame ?: library[pending]?.firstOrNull()
         val emu = currentEmulator(activity, pending, installed)
         val core = coreFor(activity, pending.id, game?.file)
-        Text("How did \"${game?.label ?: pending.name}\" go?", color = Color(0xFFFFD25A), fontWeight = FontWeight.Bold,
+        Text("How did \"${game?.label ?: pending.name}\" go?", color = yellow, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp))
         val wait = if (answersReady) null else "One moment…"
-        fun answer(block: () -> Unit) { if (answersReady) { block(); testing = null; testingGame = null; answersFrom = Long.MAX_VALUE } }
-        GameCard("Played and looks right", wait ?: "${pending.name} is ready", SETTINGS_LOOK, tile = "✓",
-            focusRequester = focusFirst()) {
-            answer {
-                if (emu != null) setCoreWorking(activity, emu.pkg, core, true)
-                failed = failed - pending.id; misplaced = misplaced - pending.id
-            }
+        fun answer(r: TestResult) {
+            if (!answersReady) return
+            if (emu != null) setTestResult(activity, emu.pkg, pending.id, core, r)
+            open = pending.id; testing = null; testingGame = null; answersFrom = Long.MAX_VALUE; tick++
         }
-        GameCard("Played, but the picture was in the wrong place", wait ?: "Too low, too high, or the wrong size: shows how to fix it",
-            SETTINGS_LOOK, tile = "↕") {
-            answer {
-                if (emu != null) setCoreWorking(activity, emu.pkg, core, true)
-                failed = failed - pending.id; misplaced = misplaced + pending.id
-            }
-        }
-        GameCard("Didn't play", wait ?: "Shows how to fix it", SETTINGS_LOOK, tile = "✗") {
-            answer {
-                if (emu != null) setCoreWorking(activity, emu.pkg, core, false)
-                failed = failed + pending.id; misplaced = misplaced - pending.id
-            }
+        GameCard("Working, and it looks right", wait ?: "${pending.name} is ready", SETTINGS_LOOK, tile = "✓",
+            focusRequester = focusFirst()) { answer(TestResult.WORKING) }
+        GameCard("Working, but the picture is in the wrong place", wait ?: "Too low, too high, or the wrong size: shows how to fix it",
+            SETTINGS_LOOK, tile = "↕") { answer(TestResult.MISPLACED) }
+        GameCard("Not working", wait ?: "Shows how to fix it", SETTINGS_LOOK, tile = "✗") { answer(TestResult.NOT_WORKING) }
+        GameCard("Not sure yet", wait ?: "Back to the list without saving an answer", SETTINGS_LOOK, tile = "?") {
+            if (answersReady) { open = pending.id; testing = null; testingGame = null; answersFrom = Long.MAX_VALUE }
         }
         return
     }
 
+    Text("Tap a system to test it, change its core, or see what it needs.", color = grey,
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+
     systems.forEach { (sys, games) ->
         val emu = currentEmulator(activity, sys, installed)
-        if (emu == null) GameCard("⚠ Nothing can play ${sys.name} yet: Get RetroArch",
-                "${games.size} ${sys.name} game${if (games.size == 1) "" else "s"} found, but no installed app plays them.",
+        if (emu == null) {
+            GameCard("⚠ ${sys.name}: nothing can play it yet",
+                "${games.size} game${if (games.size == 1) "" else "s"} found. Get RetroArch to play them.",
                 SETTINGS_LOOK, tile = "!", focusRequester = focusFirst()) { openStorePage(activity, "com.retroarch") }
-        else if (!isRetroArchPkg(emu)) Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("✓ ${sys.name}: plays in ${emu.name}", color = Color.White)
-                Text("No RetroArch core needed.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+            return@forEach
+        }
+        if (!isRetroArchPkg(emu)) {
+            GameCard("✓ ${sys.name}", "Plays in ${emu.name}. No RetroArch core needed.", SETTINGS_LOOK, tile = "✓",
+                focusRequester = focusFirst()) {}
+            return@forEach
+        }
+        val testGame = testGames[sys.id]?.takeIf { it in games } ?: games.first()
+        val core = coreFor(activity, sys.id, testGame.file)
+        val coreName = coreDisplayName(sys.id, core)
+        val result = remember(tick, emu.pkg, sys.id, core) { testResult(activity, emu.pkg, sys.id, core) }
+        val bios = biosNote(sys.id, core)
+        val isOpen = open == sys.id
+        val status = when (result) {
+            TestResult.WORKING -> "✓ Working"
+            TestResult.MISPLACED -> "✓ Working, picture needs fixing"
+            TestResult.NOT_WORKING -> "✗ Not working"
+            TestResult.NONE -> "Not tested"
+        }
+        val tile = when (result) {
+            TestResult.WORKING -> "✓"; TestResult.MISPLACED -> "↕"; TestResult.NOT_WORKING -> "✗"; TestResult.NONE -> "?"
+        }
+        val biosFlag = if (bios?.required == true) " · needs BIOS" else ""
+        GameCard("${if (isOpen) "▾" else "▸"} ${sys.name}: $status",
+            "$coreName core · ${games.size} game${if (games.size == 1) "" else "s"}$biosFlag",
+            SETTINGS_LOOK, tile = tile, highlight = isOpen, focusRequester = focusFirst()) {
+            open = if (isOpen) null else sys.id; picker = null
+        }
+        if (!isOpen) return@forEach
+
+        Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (bios != null) Text(biosText(bios), color = if (bios.required) yellow else grey,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+            GameCard(if (result == TestResult.NONE) "Test ${sys.name}" else "Test ${sys.name} again",
+                "Starts \"${testGame.label}\" with $coreName. Press Home to come back here.",
+                SETTINGS_LOOK, tile = "▶") { startTest(sys, testGame, plain = false) }
+
+            if (result == TestResult.NOT_WORKING) {
+                Text(buildString {
+                    append("${sys.name} isn't working with $coreName. Try these in order: ")
+                    append("1) Force stop RetroArch (one left running shows a black screen for the next game). ")
+                    append("2) Test with RetroArch's own settings. ")
+                    if (bios?.required == true) append("3) Add the BIOS above. 4) ") else append("3) ")
+                    append("Check RetroArch has the core: Main Menu → Online Updater → Core Downloader, the one ending in ($coreName). ")
+                    append("Or pick another core below.")
+                }, color = yellow, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                GameCard("Force stop ${emu.name}", "Opens App info: tap Force stop, then come back",
+                    SETTINGS_LOOK, tile = "■") { openAppInfo(activity, emu.pkg) }
+                GameCard("Test with RetroArch's own settings", "Same game and core, without Taco Launcher's picture settings",
+                    SETTINGS_LOOK, tile = "▶") { startTest(sys, testGame, plain = true) }
+                GameCard("Open RetroArch", "Full screen, to download the core or add BIOS files", SETTINGS_LOOK, tile = "⤴") {
+                    openAppFullScreen(activity, emu.pkg)
+                }
             }
-        else {
-                val testGame = testGames[sys.id]?.takeIf { it in games } ?: games.first()
-                val core = coreFor(activity, sys.id, testGame.file)
-                val coreName = coreDisplayName(sys.id, core)
-                val coreChoices = CORE_OPTIONS[sys.id].orEmpty()
-                // Core and game pickers, shown for every RetroArch system (working or not).
-                @Composable fun Pickers() {
-                    if (coreChoices.size > 1) {
-                        GameCard("Core: $coreName", "Change which RetroArch core plays ${sys.name}",
-                            SETTINGS_LOOK, tile = "⚙") {
-                            picker = if (picker == sys.id to "core") null else sys.id to "core"
-                        }
-                        if (picker == sys.id to "core") coreChoices.forEach { (id, name) ->
-                            GameCard(if (id == core) "✓ $name" else name,
-                                "In RetroArch's Core Downloader it ends in ($name)", SETTINGS_LOOK, tile = "•",
-                                highlight = id == core) {
-                                activity.settings.setCoreFor(sys.id, id)
-                                failed = failed - sys.id
-                                picker = null; tick++
-                            }
-                        }
-                    }
-                    if (games.size > 1) {
-                        GameCard("Test game: ${testGame.label}", "Pick which ${sys.name} game the test starts",
-                            SETTINGS_LOOK, tile = "🎮") {
-                            picker = if (picker == sys.id to "game") null else sys.id to "game"
-                        }
-                        if (picker == sys.id to "game") {
-                            val sorted = games.sortedBy { it.label.lowercase() }
-                            sorted.take(60).forEach { g ->
-                                GameCard(if (g == testGame) "✓ ${g.label}" else g.label, null, SETTINGS_LOOK,
-                                    tile = "•", highlight = g == testGame) {
-                                    testGames = testGames + (sys.id to g); picker = null
-                                }
-                            }
-                            if (sorted.size > 60) Text("Showing the first 60 of ${sorted.size}.",
-                                color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 16.dp))
-                        }
-                    }
+            if (result == TestResult.MISPLACED) {
+                Text("If the picture was too low or too high, first check your Taco Line sits right on the Taco's " +
+                    "top edge. Then set where games go in Game picture: drag the green line, or use Anchor to " +
+                    "Bottom so the game ends exactly at the Taco Line.",
+                    color = yellow, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                if (onFixPicture != null) GameCard("Open Game picture", "Height, Anchor to Top or Bottom, and fill",
+                    SETTINGS_LOOK, tile = "🎮") { onFixPicture() }
+            }
+
+            val coreChoices = coreChoicesFor(sys.id, core)
+            GameCard("Core: $coreName",
+                if (coreChoices.size > 1) "Change which RetroArch core plays ${sys.name}" else "The only core Taco Launcher knows for ${sys.name}",
+                SETTINGS_LOOK, tile = "⚙") { picker = if (picker == "core") null else "core" }
+            if (picker == "core") coreChoices.forEach { (id, name) ->
+                val r = testResult(activity, emu.pkg, sys.id, id)
+                val mark = when (r) { TestResult.WORKING, TestResult.MISPLACED -> " · working"; TestResult.NOT_WORKING -> " · not working"; else -> "" }
+                val needs = biosNote(sys.id, id)?.takeIf { it.required }?.let { " · needs BIOS" }.orEmpty()
+                GameCard(if (id == core) "✓ $name" else name,
+                    "In RetroArch's Core Downloader it ends in ($name)$mark$needs", SETTINGS_LOOK, tile = "•",
+                    highlight = id == core) {
+                    activity.settings.setCoreFor(sys.id, id)
+                    picker = null; tick++
                 }
-                val works = remember(tick, emu.pkg, core) { coreKnownWorking(activity, emu.pkg, core) }
-                if (works && sys.id !in failed) Column(Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("✓ ${sys.name}: the $coreName core works", color = Color.White)
-                    Pickers()
-                    if (sys.id in misplaced) {
-                        Text("If the picture was too low or too high, first check your Taco Line sits right on the Taco's " +
-                            "top edge. Then set where games go in Game picture: drag the green line, or use Anchor to " +
-                            "Bottom so the game ends exactly at the Taco Line.",
-                            color = Color(0xFFFFD25A), style = MaterialTheme.typography.bodySmall)
-                        if (onFixPicture != null) GameCard("Open Game picture", "Height, Anchor to Top or Bottom, and fill",
-                            SETTINGS_LOOK, tile = "🎮", focusRequester = focusFirst()) { onFixPicture() }
+            }
+            if (games.size > 1) {
+                GameCard("Test game: ${testGame.label}", "Pick which ${sys.name} game the test starts",
+                    SETTINGS_LOOK, tile = "🎮") { picker = if (picker == "game") null else "game" }
+                if (picker == "game") {
+                    val sorted = games.sortedBy { it.label.lowercase() }
+                    sorted.take(60).forEach { g ->
+                        GameCard(if (g == testGame) "✓ ${g.label}" else g.label, null, SETTINGS_LOOK,
+                            tile = "•", highlight = g == testGame) {
+                            testGames = testGames + (sys.id to g); picker = null
+                        }
                     }
-                } else {
-                    // Taco Launcher can't see inside RetroArch, so "missing core" is only one possible cause.
-                    if (sys.id in failed) Text(
-                        "${sys.name} didn't play with the $coreName core. Try these in order: 1) Force stop RetroArch " +
-                            "(a RetroArch left running shows a black screen for the next game). 2) Test again with " +
-                            "RetroArch's own settings. 3) Check RetroArch has the core: Main Menu → Online Updater → " +
-                            "Core Downloader, the one ending in ($coreName), or pick another core here.",
-                        color = Color(0xFFFFD25A), style = MaterialTheme.typography.bodySmall,
+                    if (sorted.size > 60) Text("Showing the first 60 of ${sorted.size}.",
+                        color = grey, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp))
-                    val isArmed = armed == sys.id && System.currentTimeMillis() - armedAt < 5000
-                    GameCard(if (isArmed) "Press again to start the ${sys.name} test" else "Test ${sys.name} (uses the $coreName core)",
-                        if (isArmed) "Starts \"${testGame.label}\". Press Home to come back here afterwards."
-                        else "Starts one of your games, after you press a second time",
-                        SETTINGS_LOOK, tile = "▶", highlight = isArmed, focusRequester = focusFirst()) {
-                        val now = System.currentTimeMillis()
-                        if (armed != sys.id || now - armedAt > 5000) { armed = sys.id; armedAt = now }
-                        // A second press, not part of the same quick burst of taps.
-                        else if (now - armedAt >= 700) {
-                            armed = null
-                            startTest(sys, testGame, plain = false)
-                        }
-                    }
-                    if (sys.id in failed) {
-                        GameCard("Force stop ${emu.name}", "Opens App info: tap Force stop, then come back",
-                            SETTINGS_LOOK, tile = "■") { openAppInfo(activity, emu.pkg) }
-                        GameCard("Test with RetroArch's own settings", "Same game and core, without Taco Launcher's picture settings",
-                            SETTINGS_LOOK, tile = "▶") { startTest(sys, testGame, plain = true) }
-                        GameCard("Open RetroArch", "Full screen, to download the $coreName core", SETTINGS_LOOK, tile = "⤴") {
-                            openAppFullScreen(activity, emu.pkg)
-                        }
-                    }
-                    Pickers()
                 }
+            }
         }
     }
 }
