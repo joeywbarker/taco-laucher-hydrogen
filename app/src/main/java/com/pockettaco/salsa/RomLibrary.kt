@@ -68,7 +68,11 @@ fun folderLabel(folder: Uri?): String {
 }
 
 private fun scanList(context: Context, folder: Uri, onlySystem: GameSystem?, onProgress: (Int) -> Unit): List<Game> {
-    val byExt = SYSTEMS.flatMap { s -> s.extensions.map { it to s } }.toMap()
+    // Outside a console's folder, only a file ending that belongs to one console is a safe guess
+    // (.gba, .nes...). Disc images like .iso, .cue, .chd and .bin are shared, so they need a folder.
+    val shared = SYSTEMS.flatMap { it.inFolder }.toSet()
+    val byExt = SYSTEMS.flatMap { s -> s.extensions.map { it to s } }.filter { it.first !in shared }
+        .groupBy({ it.first }, { it.second }).filterValues { it.size == 1 }.mapValues { it.value.first() }
     val found = mutableListOf<Game>()
     val resolver = context.contentResolver
     val columns = arrayOf(
@@ -82,6 +86,7 @@ private fun scanList(context: Context, folder: Uri, onlySystem: GameSystem?, onP
         if (depth > 5) return
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, docId)
         val subfolders = mutableListOf<Pair<String, String>>()
+        val here = mutableListOf<Game>()
         runCatching {
             resolver.query(children, columns, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
@@ -99,17 +104,17 @@ private fun scanList(context: Context, folder: Uri, onlySystem: GameSystem?, onP
                     // Inside a folder named for a system (gamegear, dreamcast, "Sega - Saturn"...),
                     // that system wins for any of its file types, including shared ones like .iso.
                     val tagged = systemFromTag(base)
-                    val sys = if (strict && folderSystem != null) {
-                        // A name tag for another console ("Game (32X).zip") wins even here.
-                        if (tagged != null && tagged != folderSystem && fits(tagged, ext)) tagged
-                        else if (fits(folderSystem, ext)) folderSystem else continue
-                    } else folderSystem?.takeIf { fits(it, ext) && systemFromTag(base) == null }
-                        ?: byExt[ext] ?: fromArchive ?: continue
-                    found += Game(base, DocumentsContract.buildDocumentUriUsingTree(folder, id), sys, name)
-                    if (found.size % 25 == 0) onProgress(found.size)
+                    // Each console has its own folder, so inside one the folder decides: its games
+                    // stay with it, and files that don't fit that console are left out.
+                    val sys = if (folderSystem != null) {
+                        if (fits(folderSystem, ext)) folderSystem else continue
+                    } else byExt[ext] ?: tagged?.takeIf { fits(it, ext) } ?: fromArchive ?: continue
+                    here += Game(base, DocumentsContract.buildDocumentUriUsingTree(folder, id), sys, name)
                 }
             }
         }
+        found += oneEntryPerGame(here) { uri -> readSmallText(context, uri) }
+        onProgress(found.size)
         for ((id, name) in subfolders) {
             val named = systemFromText(name)
             // A subfolder named for a different console holds that console's games.
@@ -121,6 +126,65 @@ private fun scanList(context: Context, folder: Uri, onlySystem: GameSystem?, onP
     onProgress(found.size)
     return found
 }
+
+/** Files that list a disc's tracks or a game's discs. The game is started from these. */
+private val PLAYLISTS = listOf("m3u", "gdi", "cue", "ccd", "toc", "mds")
+/** Which file to keep when one game comes in several forms in the same folder, best first. */
+private val PREFERRED = listOf("m3u", "chd", "pbp", "gdi", "cdi", "cue", "ccd", "mds", "toc", "iso", "cso", "rvz")
+/** Files that can be one track of a disc. */
+private val TRACK_FILES = setOf("bin", "img", "raw", "sub", "iso", "wav", "ape", "flac", "ogg", "mp3")
+private val GDI_LINE = Regex("""^\d+\s+\d+\s+\d+\s+\d+\s+(\S+)""")
+private val TRACK = Regex("""(?i)(\(\s*track\s*\d+\s*\)|^track\s*\d+$)""")
+private val QUOTED = Regex("\"([^\"]+)\"")
+
+/**
+ * One folder's games, with each game listed once. A disc game is often a .cue or .gdi plus a
+ * file per track ("Tomb Raider (Track 1).bin", "track03.raw"); only the .cue/.gdi starts it, so
+ * the track files are left out. Discs named in an .m3u are left out for the .m3u. And the same
+ * game in two forms ("Game.gdi" and "Game.cdi") is listed once, using the better one.
+ */
+private fun oneEntryPerGame(games: List<Game>, read: (Uri) -> String?): List<Game> {
+    if (games.size < 2) return games
+    fun ext(g: Game) = g.file.substringAfterLast('.', "").lowercase()
+    val lists = games.filter { ext(it) in PLAYLISTS }
+    var keep = games
+    if (lists.isNotEmpty()) {
+        // Track files: "(Track 2)" or "track02", or named after a .cue/.gdi in this folder
+        // ("Game (USA).cue" with "Game (USA) (Track 01).bin").
+        fun afterList(g: Game) = lists.any { l ->
+            g.title == l.title || g.title.startsWith(l.title + " (") || g.title.startsWith(l.title + " [")
+        }
+        keep = keep.filter { g -> g in lists || ext(g) !in TRACK_FILES || !(TRACK.containsMatchIn(g.title) || afterList(g)) }
+        // Anything still named inside a playlist. Only read them when there's something to check.
+        if (keep.size > lists.size || lists.any { ext(it) == "m3u" }) {
+            val tracksLeft = keep.any { it !in lists && ext(it) in TRACK_FILES }
+            val named = lists.filter { ext(it) == "m3u" || tracksLeft }
+                .flatMap { l -> filesNamedIn(read(l.uri) ?: "") }.toSet()
+            keep = keep.filter { it in lists && ext(it) == "m3u" || it.file.lowercase() !in named }
+        }
+    }
+    // Same game, same console, different file type: keep the best one.
+    fun rank(g: Game) = PREFERRED.indexOf(ext(g)).let { if (it < 0) PREFERRED.size else it }
+    return keep.groupBy { it.system.id + "/" + normalise(it.title) }.values.map { same -> same.minBy { rank(it) } }
+}
+
+/** File names listed in a .cue ("FILE "x.bin" BINARY"), .gdi ("1 0 4 2352 track01.bin 0") or .m3u. */
+private fun filesNamedIn(text: String): List<String> = text.lineSequence().mapNotNull { raw ->
+    val line = raw.trim()
+    if (line.isEmpty() || line.startsWith("#")) return@mapNotNull null
+    val name = QUOTED.find(line)?.groupValues?.get(1)
+        ?: if (line.startsWith("FILE ", ignoreCase = true)) line.substring(5).substringBeforeLast(' ')
+        else GDI_LINE.find(line)?.groupValues?.get(1)
+            ?: if (line.uppercase().startsWith("TRACK ") || line.uppercase().startsWith("INDEX ")) null else line
+    name?.substringAfterLast('/')?.substringAfterLast('\\')?.lowercase()
+}.toList()
+
+/** The first 64 KB of a small text file such as a .cue, or null if it can't be read. */
+private fun readSmallText(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { s ->
+        val buf = ByteArray(65536); val n = s.read(buf); if (n <= 0) "" else String(buf, 0, n, Charsets.ISO_8859_1)
+    }
+}.getOrNull()
 
 private fun organise(games: List<Game>): Library = games.groupBy { it.system }
     .mapValues { (_, list) -> list.sortedBy { GameNames.sortKey(it.title) } }
