@@ -39,19 +39,54 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pockettaco.salsa.*
 
-/** The black-and-gold home screen colours. */
-object Gold {
-    val Bg = Color(0xFF0A0A0A)
-    val Panel = Color(0xFF121212)
-    val Line = Color(0xFF2A251C)
-    val Main = Color(0xFFD4AF6A)
-    val Bright = Color(0xFFF0D28E)
-    val Text = Color(0xFFEDE6D8)
-    val Dim = Color(0xFF9C958A)
+/** One theme's colours (and heading font) for the side list and the backgrounds behind every layout. */
+data class Palette(
+    val bg: Color, val panel: Color, val line: Color, val main: Color, val bright: Color,
+    val text: Color, val dim: Color, val lit: Color, val card: Color, val onMain: Color,
+    val heading: FontFamily = FontFamily.Default,
+)
+
+/** The colours for each theme. Classic only uses these on the side list, which it doesn't offer. */
+fun paletteFor(theme: Theme): Palette = when (theme) {
+    Theme.GOLD, Theme.CLASSIC -> Palette(
+        bg = Color(0xFF0A0A0A), panel = Color(0xFF121212), line = Color(0xFF2A251C), main = Color(0xFFD4AF6A),
+        bright = Color(0xFFF0D28E), text = Color(0xFFEDE6D8), dim = Color(0xFF9C958A), lit = Color(0xFF231E14),
+        card = Color(0xFF1A1712), onMain = Color(0xFF0A0A0A), heading = FontFamily.Serif)
+    // Hot pink and cyan glowing on black.
+    Theme.NEON -> Palette(
+        bg = Color(0xFF05040A), panel = Color(0xFF0D0A18), line = Color(0xFF3A1E4D), main = Color(0xFFFF4FB8),
+        bright = Color(0xFF5CF2FF), text = Color(0xFFF2ECFF), dim = Color(0xFF9A8FB8), lit = Color(0xFF1E0F2C),
+        card = Color(0xFF160B24), onMain = Color(0xFF05040A), heading = FontFamily.SansSerif)
+    // Teal shelves, ticket yellow and magenta, like a 90s video rental shop.
+    Theme.VIDEO_STORE -> Palette(
+        bg = Color(0xFF0D4F55), panel = Color(0xFF2A1A5E), line = Color(0xFF4B3A8C), main = Color(0xFFFFD42A),
+        bright = Color(0xFFFF4FA3), text = Color(0xFFFFFFFF), dim = Color(0xFFB9E4E2), lit = Color(0xFF3B2580),
+        card = Color(0xFF341F73), onMain = Color(0xFF1A1033), heading = FontFamily.SansSerif)
+    // Comic book purple and teal with yellow and pink pops.
+    Theme.COMIC -> Palette(
+        bg = Color(0xFF241046), panel = Color(0xFF14313A), line = Color(0xFF3E2A6E), main = Color(0xFFFFCC1A),
+        bright = Color(0xFFFF3D9E), text = Color(0xFFFFFFFF), dim = Color(0xFFB7C7D9), lit = Color(0xFF3A1F6B),
+        card = Color(0xFF1B4550), onMain = Color(0xFF1A0E2E), heading = FontFamily.SansSerif)
 }
 
-/** True while the Black & Gold theme is on (the whole app goes black then, in every layout). */
-val goldLook: Boolean get() = Custom.theme == Theme.GOLD
+/** The current theme's colours. (Named Gold because Black & Gold came first.) */
+object Gold {
+    private val p get() = paletteFor(Custom.theme)
+    val Bg get() = p.bg
+    val Panel get() = p.panel
+    val Line get() = p.line
+    val Main get() = p.main
+    val Bright get() = p.bright
+    val Text get() = p.text
+    val Dim get() = p.dim
+    val Lit get() = p.lit
+    val Card get() = p.card
+    val OnMain get() = p.onMain
+    val Heading get() = p.heading
+}
+
+/** True while a theme with its own colours is on (every theme but Classic). The whole app takes its colours then. */
+val goldLook: Boolean get() = Custom.theme != Theme.CLASSIC
 
 /**
  * "Black & Gold": consoles down the left, the selected console's featured game and more games
@@ -162,7 +197,7 @@ private fun SidebarSystem(
     val lit = focused || selected
     Column(
         modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (lit) Color(0xFF231E14) else Color.Transparent)
+            .background(if (lit) Gold.Lit else Color.Transparent)
             .border(1.dp, if (focused) Gold.Main else if (selected) Gold.Line else Color.Transparent, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
             .combinedClickable(onLongClick = onLongClick, onClick = onClick)
@@ -199,7 +234,7 @@ private fun RowScope.SystemPane(
             val name = systemName(system).uppercase()
             val size = fitFont(name, maxWidth, 34f, 14f)
             val density = androidx.compose.ui.platform.LocalDensity.current
-            Text(name, color = Gold.Main, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+            Text(name, color = Gold.Main, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
                 fontSize = with(density) { size.dp.toSp() }, maxLines = 1, softWrap = false)
         }
         // A thin gold rule with a small diamond in the middle.
@@ -240,7 +275,7 @@ private fun FeaturedCard(game: Game, heading: String, onPlay: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF1A1712), Gold.Panel)))
+            .background(Brush.horizontalGradient(listOf(Gold.Card, Gold.Panel)))
             .border(1.dp, if (focused) Gold.Main else Gold.Line, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(onClick = onPlay)
@@ -252,13 +287,13 @@ private fun FeaturedCard(game: Game, heading: String, onPlay: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(heading, color = Gold.Main, fontSize = 10.sp,
                 letterSpacing = 1.5.sp)
-            Text(game.label, color = Gold.Text, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+            Text(game.label, color = Gold.Text, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
                 fontSize = 17.sp, maxLines = 2, lineHeight = 20.sp, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(if (focused) Gold.Bright else Gold.Main),
             contentAlignment = Alignment.Center,
-        ) { Text("▶", color = Gold.Bg, fontSize = 16.sp) }
+        ) { Text("▶", color = Gold.OnMain, fontSize = 16.sp) }
     }
 }
 
@@ -268,7 +303,7 @@ private fun GoldGameRow(game: Game, onPlay: () -> Unit) {
     val cover = remember(game.uri, Custom.version.intValue) { BoxArt.cached(game) }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (focused) Color(0xFF1C1810) else Color.Transparent)
+            .background(if (focused) Gold.Lit else Color.Transparent)
             .border(1.dp, if (focused) Gold.Main else Color.Transparent, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(onClick = onPlay)
@@ -286,13 +321,13 @@ private fun GoldGameRow(game: Game, onPlay: () -> Unit) {
 @Composable
 private fun Thumb(image: ImageBitmap?, game: Game, size: Dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E1B16))
+        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Gold.Card)
             .border(1.dp, Gold.Line, RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize())
-        else Text(game.label.take(1).uppercase(), color = Gold.Main, fontFamily = FontFamily.Serif,
+        else Text(game.label.take(1).uppercase(), color = Gold.Main, fontFamily = Gold.Heading,
             fontWeight = FontWeight.Bold, fontSize = (size.value * 0.45f).sp)
     }
 }
@@ -302,7 +337,7 @@ private fun RowScope.BottomButton(icon: String, label: String, onClick: () -> Un
     var focused by remember { mutableStateOf(false) }
     Column(
         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Color(0xFF231E14) else Color.Transparent)
+            .background(if (focused) Gold.Lit else Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(onClick = onClick)
             .padding(vertical = 4.dp),

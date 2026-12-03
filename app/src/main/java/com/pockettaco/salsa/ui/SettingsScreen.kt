@@ -103,7 +103,7 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Touch controls", "Tap and swipe through Taco Launcher's menus.", "app", "Touch"),
     SettingsSearchEntry("Touch gestures", "Swipe between consoles, hold for a menu, and hold and drag to move consoles.", "app", "Touch"),
     SettingsSearchEntry("Close and Cancel buttons in menus", "Adds on-screen Close and Cancel buttons to Taco Launcher's pop-up menus.", "app", "Touch"),
-    SettingsSearchEntry("Theme", "Black & Gold or Classic: the colours, background and home screen layouts.", "app", "Themes"),
+    SettingsSearchEntry("Theme", "Black & Gold, Neon Arcade, Video Store, Saturday Comics or Classic: the colours, background and home screen layouts.", "app", "Themes"),
     SettingsSearchEntry("View", "How consoles are shown on the home screen: side list, big, small, carousel and more.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Lock the view", "Stops Select from switching the home screen view by accident.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Icon grid", "How many console icons fit across and down in the Big and Small views.", "app", "Home Screen & Consoles"),
@@ -702,23 +702,40 @@ private fun RaChoice(activity: MainActivity, key: String, title: String, about: 
 @Composable
 private fun ThemesSection() {
     val custom = com.pockettaco.salsa.Custom
-    SettingChoice(
-        "Theme", null,
-        com.pockettaco.salsa.Theme.entries.map { t ->
-            Triple(t, t.label + if (t == com.pockettaco.salsa.Theme.GOLD) " (newest)" else "",
-                t.about + " Select switches between: " + t.views.joinToString(", ") { it.label.lowercase() } + ".")
-        },
-        custom.theme,
-        preview = { t ->
-            val (bg, a, b) = if (t == com.pockettaco.salsa.Theme.GOLD) Triple(Gold.Bg, Gold.Main, Gold.Bright)
-                else Triple(Color(0xFF0B1030), Color(0xFF8E7CFF), Color(0xFFFF6B6B))
-            Row(Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp)).background(bg).padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(18.dp).background(a, RoundedCornerShape(5.dp)))
-                Box(Modifier.size(18.dp).background(b, RoundedCornerShape(5.dp)))
+    val current = custom.theme
+    com.pockettaco.salsa.Theme.entries.forEach { t ->
+        val on = t == current
+        val pal = paletteFor(t)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color(0xFF444444), RoundedCornerShape(12.dp))
+                .focusRing(RoundedCornerShape(12.dp))
+                .clickable { if (!on) custom.theme = t }
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // A small swatch: the theme's own background with its two main colours.
+            Box(Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(8.dp))) {
+                if (t == com.pockettaco.salsa.Theme.CLASSIC) Box(Modifier.matchParentSize().background(
+                    androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFF2B6BFF), Color(0xFF0B1030)))))
+                else ThemeBackdrop(t, Modifier.matchParentSize())
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val (a, b) = if (t == com.pockettaco.salsa.Theme.CLASSIC) Color(0xFF8E7CFF) to Color(0xFFFF6B6B)
+                        else pal.main to pal.bright
+                    Box(Modifier.size(14.dp).background(a, RoundedCornerShape(4.dp)))
+                    Box(Modifier.size(14.dp).background(b, RoundedCornerShape(4.dp)))
+                }
             }
-        },
-    ) { custom.theme = it }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text((if (on) "✓ " else "") + t.label + if (t == com.pockettaco.salsa.Theme.GOLD) " (default)" else "",
+                    color = Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                Text(t.about, color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+                if (on) Text("Select switches between: " + t.views.joinToString(", ") { it.label.lowercase() } + ".",
+                    color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
     Text("The app icon on your phone is separate. There's a matching Black & Gold icon in App Startup & Behavior.",
         color = Color(0xFF777777), style = MaterialTheme.typography.bodySmall)
 }
@@ -781,7 +798,7 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
         }
     }
     Text("Background", color = Color.White)
-    if (goldLook) Text("Black & Gold always uses its plain black background. Switch to the Classic theme above " +
+    if (goldLook) Text("The ${custom.theme.label} theme draws its own background. Switch to the Classic theme above " +
         "to pick a colour or your own picture.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     else {
     Text("A built-in colour or your own picture behind Taco Launcher's menus.",

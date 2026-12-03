@@ -109,8 +109,8 @@ fun ConsoleBackground(accent: Color, modifier: Modifier = Modifier, content: @Co
     val rawBackdrop = com.pockettaco.salsa.BACKDROPS.getOrElse(choice) { com.pockettaco.salsa.BACKDROPS[0] }
     val backdrop = if (rawBackdrop.pro && !com.pockettaco.salsa.ProBilling.isPro) com.pockettaco.salsa.BACKDROPS[0] else rawBackdrop
     Box(modifier) {
-        // Black & Gold: plain near-black everywhere, no colour glow.
-        if (goldLook) Box(Modifier.matchParentSize().background(Gold.Bg))
+        // Themes with their own colours draw their own background (Black & Gold: plain near-black).
+        if (goldLook) ThemeBackdrop(com.pockettaco.salsa.Custom.theme, Modifier.matchParentSize())
         else if (picture != null) {
             androidx.compose.foundation.Image(picture, contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -279,3 +279,52 @@ val FAVORITES_LOOK = SystemLook("★", Color(0xFFFFD25A), Color(0xFFB8740B))
 val RANDOM_LOOK = SystemLook("🎲", Color(0xFFFF8AD8), Color(0xFF8A1F7A))
 val RECENT_LOOK = SystemLook("🕘", Color(0xFF8CFFB4), Color(0xFF1E7A4A))
 val SEARCH_LOOK = SystemLook("🔍", Color(0xFF66D9FF), Color(0xFF1A5FB4))
+
+/** The still background behind a theme: plain for Black & Gold, drawn patterns for the others. */
+@Composable
+fun ThemeBackdrop(theme: com.pockettaco.salsa.Theme, modifier: Modifier) {
+    val pal = paletteFor(theme)
+    Canvas(modifier.background(pal.bg)) {
+        val w = size.width; val h = size.height
+        when (theme) {
+            com.pockettaco.salsa.Theme.NEON -> {
+                // Pink glow up top, cyan glow low down, and a faint grid like an arcade cabinet.
+                drawCircle(Brush.radialGradient(listOf(pal.main.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(w * 0.2f, h * 0.1f), radius = w * 0.8f), w * 0.8f, Offset(w * 0.2f, h * 0.1f))
+                drawCircle(Brush.radialGradient(listOf(pal.bright.copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(w * 0.9f, h * 0.9f), radius = w * 0.7f), w * 0.7f, Offset(w * 0.9f, h * 0.9f))
+                val step = w / 12f
+                var x = 0f
+                while (x < w) { drawLine(pal.bright.copy(alpha = 0.05f), Offset(x, 0f), Offset(x, h), 1f); x += step }
+                var y = 0f
+                while (y < h) { drawLine(pal.main.copy(alpha = 0.05f), Offset(0f, y), Offset(w, y), 1f); y += step }
+            }
+            com.pockettaco.salsa.Theme.VIDEO_STORE -> {
+                // Bold diagonal stripes, like the shop's carpet and signs.
+                val gap = w / 7f
+                var x = -h
+                while (x < w) {
+                    drawLine(Color.White.copy(alpha = 0.06f), Offset(x, h), Offset(x + h, 0f), strokeWidth = gap * 0.35f)
+                    x += gap
+                }
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))))
+            }
+            com.pockettaco.salsa.Theme.COMIC -> {
+                // Halftone dots fading from the top corner, like a comic page.
+                val gap = w / 26f
+                var row = 0
+                var y = 0f
+                while (y < h) {
+                    var x = if (row % 2 == 0) 0f else gap / 2
+                    while (x < w) {
+                        val fade = (1f - (x / w + y / h) / 2f).coerceIn(0f, 1f)
+                        if (fade > 0.15f) drawCircle(pal.bright.copy(alpha = 0.10f), gap * 0.28f * fade, Offset(x, y))
+                        x += gap
+                    }
+                    y += gap; row++
+                }
+            }
+            else -> {}
+        }
+    }
+}
