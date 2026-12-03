@@ -1067,13 +1067,13 @@ private fun AboutSection(activity: MainActivity) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = {
             runCatching {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher"))
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-laucher-hydrogen"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-        }) { Text("github.com/joeywbarker/taco-launcher") }
+        }) { Text("github.com/joeywbarker/taco-laucher-hydrogen") }
         TextButton(onClick = {
             runCatching {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher/blob/main/PRIVACY.md"))
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-laucher-hydrogen/blob/main/PRIVACY.md"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }) { Text("Privacy Policy") }

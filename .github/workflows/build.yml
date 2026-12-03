@@ -96,7 +96,7 @@ jobs:
             TacoLauncher-v1.0.${{ github.run_number }}.apk
             TacoLauncher.apk
 
-      # Its own release per version. github.com/joeywbarker/taco-launcher/releases/latest
+      # Its own release per version. the repo's releases/latest
       # always opens the newest one.
       # Put this build's version number into the release page text.
       - name: Fill in the version in the release notes
