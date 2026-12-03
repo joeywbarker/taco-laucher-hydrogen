@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -52,6 +50,17 @@ private sealed interface Screen {
 }
 
 /**
+ * Which screen was open and which game was selected in each list, kept while Taco Launcher is
+ * running. The menus are rebuilt after a game window or Settings closes; this puts you back
+ * on the same list, on the same game.
+ */
+private object BrowserMemory {
+    var screen: Screen = Screen.Home
+    var lastSystem: GameSystem? = null
+    val picked = HashMap<String, Game>()
+}
+
+/**
  * Console-style browser: glowing bubbles for each system, then a list of
  * game cards. D-pad moves, A picks, B goes back one level.
  */
@@ -64,8 +73,9 @@ fun GameBrowser(
     onOpenSettings: () -> Unit,
     onRescan: () -> Unit = {},
 ) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    var lastSystem by remember { mutableStateOf<GameSystem?>(null) }
+    var screen by remember { mutableStateOf(BrowserMemory.screen) }
+    var lastSystem by remember { mutableStateOf(BrowserMemory.lastSystem) }
+    SideEffect { BrowserMemory.screen = screen; BrowserMemory.lastSystem = lastSystem }
     var accent by remember { mutableStateOf(Color(0xFF4B2FD6)) }
     // Checked again whenever you come back to the launcher (say, after installing one).
     val emulators = remember(FocusKick.count.intValue) { installedEmulators(activity) }
@@ -174,7 +184,11 @@ fun GameBrowser(
                 when (s) {
                     Screen.Home -> HomeScreen(
                         activity, library, emulators.size, scan, lastSystem,
-                        onFocusSystem = { accent = lookFor(it).bottom },
+                        onFocusSystem = { id ->
+                            accent = lookFor(id).bottom
+                            // Remember the console you're on, so coming back selects it again.
+                            library.keys.firstOrNull { it.id == id }?.let { lastSystem = it }
+                        },
                         onOpenSystem = { lastSystem = it; screen = Screen.Games(it) },
                         favoriteCount = allFavorites.size,
                         onOpenFavorites = { screen = Screen.Favorites },
@@ -340,8 +354,10 @@ private fun GamesList(
     val choices = remember(emulators) { emulatorChoices(activity, system, emulators) }
     var current by remember(choices) { mutableStateOf(currentEmulator(activity, system, emulators)) }
     var menuFor by remember { mutableStateOf<Game?>(null) }
-    var focused by remember { mutableStateOf<Game?>(null) }
-    val gridState = rememberLazyGridState()
+    val spotKey = "games:${system.id}:" + if (favoritesOnly) "fav" else if (recentOnly) "recent" else "all"
+    var focused by remember(spotKey) { mutableStateOf(BrowserMemory.picked[spotKey]) }
+    SideEffect { focused?.let { BrowserMemory.picked[spotKey] = it } }
+    val gridState = rememberGridSpot(spotKey)
 
     GameButtons(activity, menuOpen = menuFor != null, focused = { focused?.takeIf { it in visibleGames } },
         onMenu = { menuFor = it }, onSelect = { Custom.nextGameView(system.id) })
@@ -393,8 +409,18 @@ private fun GamesList(
     val target = focused?.takeIf { it in list } ?: list.firstOrNull()
     val toolbarFocus = remember { FocusRequester() }
     val gameFocus = remember { FocusRequester() }
+    // Coming back to this list: if the game you were on isn't on screen, scroll to it first.
+    var placed by remember { mutableStateOf(false) }
     LaunchedEffect(FocusKick.count.intValue, list.isEmpty()) {
         withFrameNanos { }
+        if (!placed && target != null) {
+            placed = true
+            val row = list.indexOf(target) + headerRows
+            if (gridState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+                runCatching { gridState.scrollToItem(row) }
+                withFrameNanos { }
+            }
+        }
         runCatching { if (target != null) gameFocus.requestFocus() else toolbarFocus.requestFocus() }
     }
 
@@ -535,8 +561,10 @@ private fun AllGamesList(
     onBack: () -> Unit,
 ) {
     var menuFor by remember { mutableStateOf<Game?>(null) }
-    var focused by remember { mutableStateOf<Game?>(null) }
-    val listState = rememberLazyListState()
+    val spotKey = "all:$title"
+    var focused by remember(spotKey) { mutableStateOf(BrowserMemory.picked[spotKey]) }
+    SideEffect { focused?.let { BrowserMemory.picked[spotKey] = it } }
+    val listState = rememberListSpot(spotKey)
     GameButtons(activity, menuOpen = menuFor != null, focused = { focused?.takeIf { it in favorites } },
         onMenu = { menuFor = it }, onSelect = null)
     menuFor?.let { game ->
@@ -547,8 +575,17 @@ private fun AllGamesList(
     val target = focused?.takeIf { it in favorites } ?: favorites.firstOrNull()
     val toolbarFocus = remember { FocusRequester() }
     val gameFocus = remember { FocusRequester() }
+    var placed by remember { mutableStateOf(false) }
     LaunchedEffect(FocusKick.count.intValue, favorites.isEmpty()) {
         withFrameNanos { }
+        if (!placed && target != null) {
+            placed = true
+            val row = favorites.indexOf(target)
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+                runCatching { listState.scrollToItem(row) }
+                withFrameNanos { }
+            }
+        }
         runCatching { if (target != null) gameFocus.requestFocus() else toolbarFocus.requestFocus() }
     }
     Column(Modifier.fillMaxSize()) {

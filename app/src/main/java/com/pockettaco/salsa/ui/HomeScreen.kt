@@ -318,7 +318,7 @@ private fun SystemsView(
     }
 
     if (view == HomeView.LIST) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = rememberListSpot("home:list"), contentPadding = PaddingValues(vertical = 4.dp)) {
             if (empty) item {
                 GameCard(addTitle, addSub, SystemLook("+", Color(0xFF4CFF9A), Color(0xFF138A4F)), tile = "+",
                     focusRequester = first, onFocused = { onFocused(null, addTitle, addSub) }, onClick = onPickFolder)
@@ -420,7 +420,7 @@ private fun SystemsView(
     val labelW = fit.labelW
     // Touch: press and hold a system, then drag it; the others shuffle out of the way.
     // Hold without moving opens its menu (Start does the same with the controller).
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val gridState = rememberGridSpot("home:$view")
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragAbs by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var dragGrab by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
