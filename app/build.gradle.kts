@@ -45,7 +45,9 @@ android {
             signingConfig = if (releaseStore != null) signingConfigs.getByName("private") else signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // For the Play Store bundle: the private key when GitHub provides it.
             signingConfig = if (releaseStore != null) signingConfigs.getByName("private") else signingConfigs.getByName("debug")
         }
@@ -68,4 +70,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("com.android.billingclient:billing-ktx:8.0.0")
 }

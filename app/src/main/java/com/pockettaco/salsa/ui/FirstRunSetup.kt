@@ -1,13 +1,22 @@
 package com.pockettaco.salsa.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,17 +93,19 @@ fun FirstRunSetup(
     // The other pages stay above the Taco Line (a first guess until it's set).
     TacoLayout(covered = covered.coerceIn(MIN_COVERED, MAX_COVERED)) { when (step) {
         0 -> SetupPage(
+            "Step 1 of 5 · Welcome",
             "🌮 Welcome to Taco Launcher",
-            "A home screen for playing retro games with the GameSir Pocket Taco.\n\n" +
-                "Clip your phone into the Taco and switch the Taco to Android mode (hold M + A for 2 seconds).\n\n" +
-                "Then press the A button on your Taco to start. (Taco Launcher learns which button is A, " +
-                "so it's right on any controller.)",
+            "A home screen built for playing retro games with the GameSir Pocket Taco.\n\n" +
+                "Clip your phone into the Taco and switch it to Android mode (hold M + A for 2 seconds), " +
+                "then press A to start. (Taco Launcher automatically learns which button is A.)",
+            hero = { TacoSplitPreview(Modifier.padding(horizontal = 24.dp)) },
         ) {
             GameCard("Let's go", "Or tap here to set up by touch", SETTINGS_LOOK, tile = "▶", focusRequester = first) { step = 1 }
             GameCard("Skip setup", "Use the usual settings. You can run setup again any time from Settings → Setup & Backup.",
                 SETTINGS_LOOK, tile = "⏭") { onDone() }
         }
         3 -> SetupPage(
+            "Step 3 of 5 · Games Folder",
             "📁 Where are your games?",
             "Pick the folder that holds your game files (for example a \"ROMs\" folder). " +
                 "Taco Launcher sorts them by console for you, including folders inside it.\n\n" +
@@ -104,14 +115,24 @@ fun FirstRunSetup(
             // Taco. The button helper adds its own "Use this folder" bar above the Taco Line, so
             // offer to switch it on first.
             var helperOn by remember { mutableStateOf(isMapperOn(activity)) }
+            var showAccessibilityDisclosure by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); helperOn = isMapperOn(activity) } }
+            if (showAccessibilityDisclosure) {
+                AccessibilityDisclosureDialog(
+                    onAccept = {
+                        showAccessibilityDisclosure = false
+                        openSystemScreen(activity, buttonHelperSettingsIntent(activity))
+                    },
+                    onDismiss = { showAccessibilityDisclosure = false },
+                )
+            }
             // Next comes first once a folder is picked, so it's never pushed below the Taco.
             if (hasFolder) GameCard("Next", "Your games folder is set", SETTINGS_LOOK, tile = "▶",
                 focusRequester = first) { step = 4 }
             if (!hasFolder && !helperOn) GameCard("First: turn on the button helper",
                 "Android's folder picker puts its \"Use this folder\" button under the Taco. With the helper on, " +
                     "Taco Launcher adds that button above the Taco Line (and Start presses it). It also runs the hotkeys.",
-                SETTINGS_LOOK, tile = "!") { openSystemScreen(activity, buttonHelperSettingsIntent(activity)) }
+                SETTINGS_LOOK, tile = "!") { showAccessibilityDisclosure = true }
             GameCard(if (hasFolder) "Pick a different folder" else "Pick my games folder",
                 if (hasFolder) "✓ Folder chosen" else "Opens Android's folder picker. Then tap \"Use this folder\" in the yellow bar above the Taco, or press Start.",
                 SETTINGS_LOOK, tile = "📁", focusRequester = if (hasFolder) null else first) { onPickFolder() }
@@ -120,6 +141,7 @@ fun FirstRunSetup(
             ScanSummary(hasFolder, scanState, library)
         }
         4 -> SetupPage(
+            "Step 4 of 5 · Emulators",
             "🎮 RetroArch and cores",
             "RetroArch plays your games. For each console it needs a \"core\" (the part that plays that console), " +
                 "which you download once inside RetroArch.\n\n" +
@@ -133,6 +155,7 @@ fun FirstRunSetup(
             }
         }
         else -> SetupPage(
+            "Step 5 of 5 · Ready",
             "✓ Almost done",
             "Everything else has sensible settings already. To change anything, open Settings: every option " +
                 "explains what it does and says when it takes effect.\n\n" +
@@ -145,6 +168,52 @@ fun FirstRunSetup(
             }
         }
     } }
+}
+
+/** Visual illustration of how Taco Launcher splits the screen above the Pocket Taco. */
+@Composable
+private fun TacoSplitPreview(modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFFFFD25A).copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Canvas(Modifier.size(width = 44.dp, height = 74.dp)) {
+            val cr = CornerRadius(8.dp.toPx())
+            drawRoundRect(Color(0xFF15122E), cornerRadius = cr)
+            val splitY = size.height * 0.60f
+            drawRect(
+                Color(0xFF8E7CFF).copy(alpha = 0.42f),
+                topLeft = Offset(3.dp.toPx(), 4.dp.toPx()),
+                size = Size(size.width - 6.dp.toPx(), splitY - 6.dp.toPx()),
+            )
+            drawRect(
+                Color(0xFF2B2216),
+                topLeft = Offset(0f, splitY),
+                size = Size(size.width, size.height - splitY),
+            )
+            drawLine(
+                Color(0xFFFFD25A),
+                start = Offset(0f, splitY),
+                end = Offset(size.width, splitY),
+                strokeWidth = 2.dp.toPx(),
+            )
+            drawRoundRect(
+                Color.White.copy(alpha = 0.45f),
+                cornerRadius = cr,
+                style = Stroke(1.5.dp.toPx()),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Top area · Games, art & menus", color = Color(0xFFFFD25A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("Everything stays clear above the yellow Taco Line.", color = Color(0xFFDDDDE6), fontSize = 12.sp, lineHeight = 16.sp)
+            Text("Bottom · GameSir Pocket Taco", color = Color(0xFFB4BCD6), fontSize = 11.sp)
+        }
+    }
 }
 
 /** What the scan found so far, in plain words. */
@@ -169,13 +238,29 @@ private fun ScanSummary(hasFolder: Boolean, scan: ScanState, library: Library) {
 }
 
 @Composable
-private fun SetupPage(title: String, body: String, buttons: @Composable ColumnScope.() -> Unit) {
+private fun SetupPage(
+    stepLabel: String,
+    title: String,
+    body: String,
+    hero: (@Composable () -> Unit)? = null,
+    buttons: @Composable ColumnScope.() -> Unit,
+) {
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Box(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .background(Color(0xFFFFD25A).copy(alpha = 0.14f), RoundedCornerShape(50))
+                .border(1.dp, Color(0xFFFFD25A).copy(alpha = 0.4f), RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        ) {
+            Text(stepLabel.uppercase(), color = Color(0xFFFFD25A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        }
         Text(title, color = Color(0xFFFFD25A), fontSize = 24.sp, fontWeight = FontWeight.Black,
             modifier = Modifier.padding(horizontal = 24.dp))
+        hero?.invoke()
         Text(body, color = Color(0xFFDDDDE6), fontSize = 15.sp, lineHeight = 21.sp,
             modifier = Modifier.padding(horizontal = 24.dp))
         Spacer(Modifier.height(4.dp))

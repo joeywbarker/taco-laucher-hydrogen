@@ -3,6 +3,7 @@ package com.pockettaco.salsa
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -12,15 +13,16 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
  * Cover pictures for games, downloaded from the free libretro-thumbnails collection (the same
  * pictures RetroArch shows) the first time a game appears on screen, then kept on the phone.
  *
- * Game file names rarely match the collection's names exactly ("Pokemon - Crystal Version"
- * vs "Pokemon - Crystal Version (USA, Europe) (Rev 1)"), so each console's list of names is
- * fetched once and the closest title is picked, preferring the USA release.
+ * Uses thumbnails.libretro.com first (no GitHub API rate limit) with fallback to GitHub,
+ * optional Named_Snaps gameplay screenshot fallback, per-game refresh, custom cover picking,
+ * and batch library scraping.
  */
 object BoxArt {
     /** Taco Launcher's console ids → the collection's names. Arcade is left out: its file names are short codes. */
@@ -46,10 +48,11 @@ object BoxArt {
 
     private lateinit var root: File
     private val memory = mutableMapOf<String, ImageBitmap?>()
-    /** Bumped when a picture arrives, so lists redraw. */
+    /** Bumped when a picture arrives or changes, so lists redraw. */
     val version = mutableIntStateOf(0)
     private val busy = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val gate = java.util.concurrent.Semaphore(3)
+    private val hrefRegex = Regex("""href="([^"]+\.png)"""", RegexOption.IGNORE_CASE)
 
     fun init(context: Context) { root = File(context.filesDir, "boxart") }
 
@@ -71,30 +74,80 @@ object BoxArt {
     }
 
     /** Downloads the picture if we don't have it and haven't already looked. Safe to call often. */
-    suspend fun fetch(game: Game) = withContext(Dispatchers.IO) {
+    suspend fun fetch(game: Game, snapFallback: Boolean = true) = withContext(Dispatchers.IO) {
         val system = game.system.id
         val collection = COLLECTION[system] ?: return@withContext
         if (picFile(game).exists() || missFile(game).exists()) return@withContext
         if (!busy.add(key(game))) return@withContext
         gate.acquire()
         try {
-            val names = index(system, collection) ?: return@withContext
-            val best = closest(game.file.substringBeforeLast('.'), names)
-            val out = picFile(game).apply { parentFile?.mkdirs() }
-            if (best == null) { missFile(game).writeText(""); return@withContext }
-            val url = "https://raw.githubusercontent.com/libretro-thumbnails/${repo(collection)}/master/Named_Boxarts/" +
-                URLEncoder.encode("$best.png", "UTF-8").replace("+", "%20")
-            val bytes = get(url) ?: return@withContext
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { missFile(game).writeText(""); return@withContext }
-            val scale = minOf(1f, 400f / maxOf(bmp.width, bmp.height))
-            val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-            out.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-            synchronized(memory) { memory.remove(key(game)) }
-            withContext(Dispatchers.Main) { version.intValue++ }
+            val baseName = game.file.substringBeforeLast('.')
+            val folders = if (snapFallback) listOf("Named_Boxarts", "Named_Snaps") else listOf("Named_Boxarts")
+            var downloaded = false
+            var anyIndexLoaded = false
+            for (folder in folders) {
+                val names = index(system, collection, folder) ?: continue
+                anyIndexLoaded = true
+                val best = closest(baseName, names) ?: continue
+                val encodedFile = encodePathSegment("$best.png")
+                val cdnUrl = "https://thumbnails.libretro.com/${encodePathSegment(collection)}/$folder/$encodedFile"
+                val rawUrl = "https://raw.githubusercontent.com/libretro-thumbnails/${repo(collection)}/master/$folder/$encodedFile"
+                val bytes = get(cdnUrl) ?: get(rawUrl) ?: continue
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+                val out = picFile(game).apply { parentFile?.mkdirs() }
+                val scale = minOf(1f, 440f / maxOf(bmp.width, bmp.height))
+                val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+                out.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                synchronized(memory) { memory.remove(key(game)) }
+                withContext(Dispatchers.Main) { version.intValue++ }
+                downloaded = true
+                break
+            }
+            if (!downloaded && anyIndexLoaded) {
+                val miss = missFile(game).apply { parentFile?.mkdirs() }
+                miss.writeText("")
+            }
         } catch (_: Exception) {
             // No internet or a hiccup: try again next time.
         } finally {
             gate.release(); busy.remove(key(game))
+        }
+    }
+
+    /** Clears one game's cached cover (or miss marker) so it can be downloaded fresh. */
+    fun clearOne(game: Game) {
+        if (!::root.isInitialized) return
+        picFile(game).delete()
+        missFile(game).delete()
+        synchronized(memory) { memory.remove(key(game)) }
+        version.intValue++
+    }
+
+    /** Saves a user-picked image as a game's cover picture. Returns an error message or null. */
+    suspend fun setCustom(context: Context, game: Game, uri: Uri): String? = withContext(Dispatchers.IO) {
+        if (!::root.isInitialized) init(context)
+        val out = picFile(game)
+        val err = savePicture(context, uri, out, maxSide = 600, square = false)
+        if (err == null) {
+            missFile(game).delete()
+            synchronized(memory) { memory.remove(key(game)) }
+            withContext(Dispatchers.Main) { version.intValue++ }
+        }
+        err
+    }
+
+    /** Batch-downloads missing box art across [games], reporting (done, total). */
+    suspend fun scrapeLibrary(
+        games: List<Game>,
+        snapFallback: Boolean,
+        onProgress: (done: Int, total: Int) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val pending = games.filter { supports(it.system.id) && !picFile(it).exists() && !missFile(it).exists() }
+        val total = pending.size
+        withContext(Dispatchers.Main) { onProgress(0, total) }
+        for ((i, game) in pending.withIndex()) {
+            fetch(game, snapFallback)
+            withContext(Dispatchers.Main) { onProgress(i + 1, total) }
         }
     }
 
@@ -106,25 +159,44 @@ object BoxArt {
     }
 
     private fun repo(collection: String) = collection.replace(' ', '_')
+    private fun encodePathSegment(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    /** The names of every cover for one console, fetched once a month and kept. */
-    private fun index(system: String, collection: String): List<String>? {
-        val file = File(root, "$system/_index.txt")
+    /** The names of every cover for one console folder, fetched once a month and kept. */
+    private fun index(system: String, collection: String, folder: String): List<String>? {
+        val cacheName = if (folder == "Named_Boxarts") "_index.txt" else "_index_${folder}.txt"
+        val file = File(root, "$system/$cacheName")
         val month = 30L * 24 * 3600 * 1000
         if (file.exists() && System.currentTimeMillis() - file.lastModified() < month) return file.readLines()
-        val json = runCatching {
-            get("https://api.github.com/repos/libretro-thumbnails/${repo(collection)}/git/trees/master:Named_Boxarts")
-        }.getOrNull()?.decodeToString()
-        if (json == null) {
+
+        // 1) Try thumbnails.libretro.com Nginx directory listing (fast, no GitHub API rate limit).
+        val cdnNames = runCatching {
+            val html = get("https://thumbnails.libretro.com/${encodePathSegment(collection)}/$folder/")?.decodeToString()
+            if (html != null) {
+                hrefRegex.findAll(html).mapNotNull { m ->
+                    runCatching { URLDecoder.decode(m.groupValues[1], "UTF-8") }.getOrNull()
+                        ?.substringAfterLast('/')
+                        ?.takeIf { it.endsWith(".png", ignoreCase = true) }
+                        ?.dropLast(4)
+                }.distinct().toList()
+            } else null
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+        val names = cdnNames ?: runCatching {
+            // 2) Fallback to GitHub trees API.
+            val json = get("https://api.github.com/repos/libretro-thumbnails/${repo(collection)}/git/trees/master:$folder")?.decodeToString()
+                ?: return@runCatching null
+            val tree = JSONObject(json).optJSONArray("tree") ?: return@runCatching null
+            (0 until tree.length()).map { tree.getJSONObject(it).getString("path") }
+                .filter { it.endsWith(".png") }.map { it.removeSuffix(".png") }
+        }.getOrNull()
+
+        if (names == null) {
             if (file.exists()) return file.readLines()
             // Couldn't get the list: don't ask again for a day.
             file.parentFile?.mkdirs(); file.writeText("")
             file.setLastModified(System.currentTimeMillis() - month + 24L * 3600 * 1000)
             return null
         }
-        val tree = JSONObject(json).optJSONArray("tree") ?: return null
-        val names = (0 until tree.length()).map { tree.getJSONObject(it).getString("path") }
-            .filter { it.endsWith(".png") }.map { it.removeSuffix(".png") }
         file.parentFile?.mkdirs()
         file.writeText(names.joinToString("\n"))
         return names
@@ -160,7 +232,11 @@ object BoxArt {
 @Composable
 fun rememberBoxArt(context: Context, game: Game): ImageBitmap? {
     val on = remember { Settings(context).boxArt }
-    if (!on || !BoxArt.supports(game.system.id)) return null
-    LaunchedEffect(game.uri) { BoxArt.fetch(game) }
-    return BoxArt.cached(game)
+    val snap = remember { Settings(context).boxArtSnapFallback }
+    val cached = BoxArt.cached(game)
+    if (!on && cached == null) return null
+    if (on && BoxArt.supports(game.system.id)) {
+        LaunchedEffect(game.uri, BoxArt.version.intValue) { BoxArt.fetch(game, snap) }
+    }
+    return cached
 }

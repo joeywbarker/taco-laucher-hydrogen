@@ -70,15 +70,23 @@ fun ButtonMappingSection(activity: MainActivity) {
     Text("Button combos that work anywhere on your phone, inside any game or app.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     if (!mapperOn) {
+        var showAccessibilityDisclosure by remember { mutableStateOf(false) }
+        if (showAccessibilityDisclosure) {
+            AccessibilityDisclosureDialog(
+                onAccept = {
+                    showAccessibilityDisclosure = false
+                    openSystemScreen(activity, buttonHelperSettingsIntent(activity))
+                },
+                onDismiss = { showAccessibilityDisclosure = false },
+            )
+        }
         Text(
             "Shortcut buttons are off. To turn them on, switch on \"Taco Launcher buttons\" in Android's Accessibility settings. " +
                 "If Android says it's restricted: Settings → Apps → Taco Launcher → ⋮ → Allow restricted settings, then try again.",
             color = Color(0xFFFFC107), style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                activity.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }) { Text("Turn on shortcut buttons") }
+            OutlinedButton(onClick = { showAccessibilityDisclosure = true }) { Text("Turn on shortcut buttons") }
             // App info is where the ⋮ → "Allow restricted settings" option lives.
             OutlinedButton(onClick = {
                 activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

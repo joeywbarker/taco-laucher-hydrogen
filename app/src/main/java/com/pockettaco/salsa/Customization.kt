@@ -24,7 +24,7 @@ enum class HomeView(val label: String) { CAROUSEL("Carousel"), BIG("Big icons"),
 enum class GameView(val label: String) { LIST("List"), GRID("Grid"), COMPACT("Compact") }
 
 /** A background choice for the menus. */
-data class Backdrop(val name: String, val top: Color, val bottom: Color, val glow: Color)
+data class Backdrop(val name: String, val top: Color, val bottom: Color, val glow: Color, val pro: Boolean = false)
 
 val BACKDROPS = listOf(
     Backdrop("Night", Color(0xFF0B1030), Color(0xFF05060F), Color(0xFF2B6BFF)),
@@ -33,6 +33,10 @@ val BACKDROPS = listOf(
     Backdrop("Forest", Color(0xFF0E2A12), Color(0xFF050F07), Color(0xFF4CFF9A)),
     Backdrop("Grape", Color(0xFF2A0B3A), Color(0xFF0E0414), Color(0xFFFF5AD6)),
     Backdrop("Black", Color(0xFF000000), Color(0xFF000000), Color(0xFF222222)),
+    Backdrop("Famicom", Color(0xFF420A12), Color(0xFF140305), Color(0xFFFFD25A), pro = true),
+    Backdrop("CRT Neon", Color(0xFF0A242E), Color(0xFF040812), Color(0xFF00F5D4), pro = true),
+    Backdrop("Atomic", Color(0xFF28124B), Color(0xFF0B0518), Color(0xFFA855F7), pro = true),
+    Backdrop("Emerald", Color(0xFF062C22), Color(0xFF020E0B), Color(0xFF34D399), pro = true),
 )
 
 /** Colours you can give a system's icon (top and bottom of its gradient). */
@@ -386,6 +390,7 @@ private fun favoriteKey(game: Game) = "${game.system.id}|" + fileKey(game.uri)
 /** The start-spot key for a shortcut, from the title it shows when selected. */
 fun shortcutKey(title: String): String? = when {
     title.startsWith("▶ Quick Start") -> "quick"
+    title.startsWith("🔍") -> "search"
     title.startsWith("🕘") -> "recent"
     title.startsWith("★") -> "favorites"
     title.startsWith("🎲") -> "random"
@@ -398,6 +403,7 @@ fun shortcutKey(title: String): String? = when {
 fun startSpotName(spot: String?): String = when {
     spot == null -> "Where you left off (the usual)"
     spot == "quick" -> "Quick Start"
+    spot == "search" -> "Search games"
     spot == "recent" -> "Recently played"
     spot == "favorites" -> "Favorites"
     spot == "random" -> "Random game"

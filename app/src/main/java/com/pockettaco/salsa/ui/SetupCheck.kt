@@ -18,7 +18,9 @@ data class SetupItem(val ok: Boolean, val title: String, val about: String, val 
 
 /** Everything a new user might be missing. Each is checked live, so fixing one ticks it off. */
 fun setupItems(
-    activity: MainActivity, library: Library, onPickFolder: () -> Unit, onPickSystemFolder: (GameSystem) -> Unit = {},
+    activity: MainActivity, library: Library, onPickFolder: () -> Unit,
+    onPickSystemFolder: (GameSystem) -> Unit = {},
+    onOpenAccessibility: () -> Unit = { openSystemScreen(activity, buttonHelperSettingsIntent(activity)) },
 ): List<SetupItem> {
     val st = activity.settings
     // Above the Taco Line in a pop-up window where the phone allows it.
@@ -43,7 +45,7 @@ fun setupItems(
         SetupItem(isMapperOn(activity), "Hotkeys are on",
             "Exit game, save states and the other hotkeys need Taco Launcher's button helper. " +
                 "In the list, tap Taco Launcher (it may be under \"Installed apps\") and turn it on.",
-            "Open Accessibility") { open(buttonHelperSettingsIntent(activity)) },
+            "Open Accessibility") { onOpenAccessibility() },
         SetupItem(folderOk, "Your games folder is picked",
             "The folder with your game files. Taco Launcher sorts them by console.",
             "Pick folder") { onPickFolder() },
@@ -93,12 +95,23 @@ fun SetupCheckSection(activity: MainActivity, onPickFolder: () -> Unit) {
         }
     }
     val pickSystem: (GameSystem) -> Unit = { pendingSystem = it; systemPicker.launchFolderPicker(activity.settings.folderFor(it.id)) }
-    var items by remember { mutableStateOf(setupItems(activity, library, onPickFolder, pickSystem)) }
+    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
+    val onOpenAccessibility: () -> Unit = { showAccessibilityDisclosure = true }
+    if (showAccessibilityDisclosure) {
+        AccessibilityDisclosureDialog(
+            onAccept = {
+                showAccessibilityDisclosure = false
+                openSystemScreen(activity, buttonHelperSettingsIntent(activity))
+            },
+            onDismiss = { showAccessibilityDisclosure = false },
+        )
+    }
+    var items by remember { mutableStateOf(setupItems(activity, library, onPickFolder, pickSystem, onOpenAccessibility)) }
     // Re-check every couple of seconds, so coming back from Android's settings ticks it off.
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(2000)
-            items = setupItems(activity, library, onPickFolder, pickSystem)
+            items = setupItems(activity, library, onPickFolder, pickSystem, onOpenAccessibility)
         }
     }
     val missing = items.count { !it.ok }

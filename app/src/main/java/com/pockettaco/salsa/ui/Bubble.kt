@@ -1,7 +1,7 @@
 package com.pockettaco.salsa.ui
 
+import android.os.SystemClock
 import androidx.compose.ui.layout.layout
-
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -29,11 +29,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pockettaco.salsa.Feedback
 
 /**
  * A round, glossy icon. Grows and glows when the D-pad lands on it.
@@ -60,6 +62,8 @@ fun Bubble(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val mountedAt = remember { SystemClock.uptimeMillis() }
+    val view = LocalView.current
     val scale by animateFloatAsState(if (focused) 1.14f else 1f, spring(dampingRatio = 0.55f), label = "s")
     // The count sits off the icon's top-right edge; leave room above for it.
     val badgeFont = badgeFontFor(size)
@@ -69,9 +73,21 @@ fun Bubble(
         Modifier
             .padding(top = vPad + raise, bottom = vPad)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-            .combinedClickable(remember { MutableInteractionSource() }, indication = null,
-                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick), onClick = onClick),
+            .onFocusChanged {
+                val newlyFocused = it.isFocused && !focused
+                focused = it.isFocused
+                if (it.isFocused) {
+                    if (newlyFocused && SystemClock.uptimeMillis() - mountedAt > 180) Feedback.tick(view)
+                    onFocused()
+                }
+            }
+            .combinedClickable(
+                remember { MutableInteractionSource() }, indication = null,
+                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
+                    { Feedback.confirm(view); fn() }
+                }),
+                onClick = { Feedback.confirm(view); onClick() },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val small = size < 70.dp
@@ -180,6 +196,8 @@ fun GameCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val mountedAt = remember { SystemClock.uptimeMillis() }
+    val view = LocalView.current
     val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "s")
     val shape = RoundedCornerShape(16.dp)
     Row(
@@ -188,7 +206,14 @@ fun GameCard(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .scale(scale)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
+            .onFocusChanged {
+                val newlyFocused = it.isFocused && !focused
+                focused = it.isFocused
+                if (it.isFocused) {
+                    if (newlyFocused && SystemClock.uptimeMillis() - mountedAt > 180) Feedback.tick(view)
+                    onFocused()
+                }
+            }
             .clip(shape)
             .background(
                 if (focused) Brush.horizontalGradient(listOf(look.top.copy(alpha = 0.9f), look.bottom.copy(alpha = 0.9f)))
@@ -196,8 +221,13 @@ fun GameCard(
             )
             .border(if (focused || highlight) 2.dp else 1.dp,
                 if (highlight) Color(0xFFFFD25A) else if (focused) Color.White else Color.White.copy(alpha = 0.08f), shape)
-            .combinedClickable(remember { MutableInteractionSource() }, indication = null,
-                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick), onClick = onClick)
+            .combinedClickable(
+                remember { MutableInteractionSource() }, indication = null,
+                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
+                    { Feedback.confirm(view); fn() }
+                }),
+                onClick = { Feedback.confirm(view); onClick() },
+            )
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -228,9 +258,12 @@ fun GameCard(
 @Composable
 fun GameTile(
     title: String, look: SystemLook, focusRequester: FocusRequester? = null,
-    onFocused: () -> Unit = {}, onLongClick: (() -> Unit)? = null, image: ImageBitmap? = null, onClick: () -> Unit,
+    onFocused: () -> Unit = {}, onLongClick: (() -> Unit)? = null, image: ImageBitmap? = null,
+    cropCover: Boolean = false, onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val mountedAt = remember { SystemClock.uptimeMillis() }
+    val view = LocalView.current
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "s")
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -238,9 +271,21 @@ fun GameTile(
             .padding(6.dp)
             .scale(scale)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-            .combinedClickable(remember { MutableInteractionSource() }, indication = null,
-                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick), onClick = onClick),
+            .onFocusChanged {
+                val newlyFocused = it.isFocused && !focused
+                focused = it.isFocused
+                if (it.isFocused) {
+                    if (newlyFocused && SystemClock.uptimeMillis() - mountedAt > 180) Feedback.tick(view)
+                    onFocused()
+                }
+            }
+            .combinedClickable(
+                remember { MutableInteractionSource() }, indication = null,
+                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
+                    { Feedback.confirm(view); fn() }
+                }),
+                onClick = { Feedback.confirm(view); onClick() },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -249,8 +294,12 @@ fun GameTile(
                 .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.2f), shape),
             contentAlignment = Alignment.Center,
         ) {
-            if (image != null) Image(image, contentDescription = title, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp))
+            if (image != null) Image(
+                image,
+                contentDescription = title,
+                contentScale = if (cropCover) ContentScale.Crop else ContentScale.Fit,
+                modifier = if (cropCover) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(4.dp),
+            )
             else Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
                 color = Color.White, fontWeight = FontWeight.Black, fontSize = 30.sp)
         }
@@ -269,17 +318,31 @@ fun GameRow(
     onFocused: () -> Unit = {}, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val mountedAt = remember { SystemClock.uptimeMillis() }
+    val view = LocalView.current
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 1.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
+            .onFocusChanged {
+                val newlyFocused = it.isFocused && !focused
+                focused = it.isFocused
+                if (it.isFocused) {
+                    if (newlyFocused && SystemClock.uptimeMillis() - mountedAt > 180) Feedback.tick(view)
+                    onFocused()
+                }
+            }
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) Brush.horizontalGradient(listOf(look.top, look.bottom))
                 else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
-            .combinedClickable(remember { MutableInteractionSource() }, indication = null,
-                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick), onClick = onClick)
+            .combinedClickable(
+                remember { MutableInteractionSource() }, indication = null,
+                onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
+                    { Feedback.confirm(view); fn() }
+                }),
+                onClick = { Feedback.confirm(view); onClick() },
+            )
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -295,16 +358,26 @@ fun GameRow(
 @Composable
 fun ToolbarButton(icon: String, label: String, look: SystemLook, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val mountedAt = remember { SystemClock.uptimeMillis() }
+    val view = LocalView.current
     Row(
         Modifier
             .padding(end = 6.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                val newlyFocused = it.isFocused && !focused
+                focused = it.isFocused
+                if (it.isFocused && newlyFocused && SystemClock.uptimeMillis() - mountedAt > 180) {
+                    Feedback.tick(view)
+                }
+            }
             .clip(RoundedCornerShape(50))
             .background(if (focused) Brush.horizontalGradient(listOf(look.top, look.bottom))
                 else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))))
             .border(1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.15f), RoundedCornerShape(50))
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .clickable(remember { MutableInteractionSource() }, indication = null) {
+                Feedback.confirm(view); onClick()
+            }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

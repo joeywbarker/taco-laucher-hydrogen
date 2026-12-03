@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import android.Manifest
 import android.content.Intent
@@ -117,8 +118,15 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Skip the intro", "Skips the startup animation so Taco Launcher opens faster.", "app", "App Startup & Behavior"),
     SettingsSearchEntry("Keep running in the background", "Keeps Taco Launcher where you left it when you switch apps.", "app", "App Startup & Behavior"),
     SettingsSearchEntry("App icon", "The Taco Launcher icon on your phone's home screen and app list.", "app", "App Startup & Behavior"),
+    SettingsSearchEntry("UI navigation sounds", "Subtle retro clicks and chimes when moving through menus.", "app", "Sound & Haptics"),
+    SettingsSearchEntry("UI sound pack", "Classic Taco, 8-Bit Pulse, Handheld Chime, or Soft Cartridge navigation sounds.", "app", "Sound & Haptics"),
+    SettingsSearchEntry("Tactile haptic feedback", "Gentle vibration ticks when navigating and selecting items.", "app", "Sound & Haptics"),
+    SettingsSearchEntry("Use screenshot when cover is missing", "Falls back to a gameplay screenshot if no box cover exists.", "app", "Game Lists & Box Art"),
+    SettingsSearchEntry("Fill grid tiles with cover art", "Crops game covers to fill square grid tiles edge-to-edge.", "app", "Game Lists & Box Art"),
+    SettingsSearchEntry("Download missing box art", "Scrapes missing cover art across your entire game library.", "app", "Game Lists & Box Art"),
     // Games & Emulators
     SettingsSearchEntry("Games folder", "The main folder Taco Launcher looks in for your games. Look for new games.", "games", "Game Library & Systems"),
+    SettingsSearchEntry("Show hidden games again", "Restores any individual games you hid from lists.", "games", "Game Library & Systems"),
     SettingsSearchEntry("Systems", "Which emulator runs each console, and a games folder just for one system.", "games", "Game Library & Systems"),
     SettingsSearchEntry("Your own RetroArch changes", "Whether your saved RetroArch controls and settings are used or left out.", "retroarch", "RetroArch Integration"),
     SettingsSearchEntry("Let Taco Launcher handle the menu and quitting", "Select + Start opens RetroArch's menu; leaving a game closes RetroArch cleanly.", "retroarch", "RetroArch Integration"),
@@ -133,13 +141,17 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Resume where you left off", "Saves your place when you leave, and picks up there next time.", "retroarch", "RetroArch Integration"),
     SettingsSearchEntry("Ask \"Still playing?\" before switching games", "Asks before closing the game you left to start another.", "retroarch", "RetroArch Integration"),
     SettingsSearchEntry("Pause the game while the menu is open", "Freezes the game while RetroArch's menu is showing.", "retroarch", "RetroArch Integration"),
+    SettingsSearchEntry("RetroAchievements", "Turns on RetroAchievements in RetroArch for trophies while you play.", "retroarch", "RetroArch Integration"),
     SettingsSearchEntry("Save state and shader hotkeys", "Quick-save, quick-load and flip through picture filters in RetroArch.", "retroarch", "RetroArch Integration"),
+    SettingsSearchEntry("Reset RetroArch options to defaults", "Puts all Taco Launcher RetroArch overrides back to defaults.", "retroarch", "RetroArch Integration"),
     // Setup & Backup
     SettingsSearchEntry("Run the setup again", "Walks you through buttons, the Taco Line, your games folder and the RetroArch check.", "help", "Setup & Backup"),
+    SettingsSearchEntry("My controls & hotkeys", "A quick cheat-sheet of all your current menu and in-game shortcuts.", "help", "Setup & Backup"),
     SettingsSearchEntry("Checklist", "Home app, shortcut buttons, games folder, emulator installed, and permissions.", "help", "Setup & Backup"),
     SettingsSearchEntry("RetroArch and cores", "Test each console to check RetroArch has the core it needs.", "help", "Setup & Backup"),
     SettingsSearchEntry("Backup & restore", "Save your settings to a file, or load them back.", "help", "Setup & Backup"),
-    SettingsSearchEntry("About", "Version and credits.", "help", "Setup & Backup"),
+    SettingsSearchEntry("Taco Pro", "Optional one-time upgrade for extra animated backdrops, retro UI sound packs, and Pro badge.", "help", "About"),
+    SettingsSearchEntry("About", "Version, Taco Pro upgrade, and credits.", "help", "Setup & Backup"),
 )
 
 /** "Tab > Section" for a search result. */
@@ -178,6 +190,7 @@ fun SettingsScreen(
     // Settings is split into pages; null = the list of pages.
     var page by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var showProDialog by remember { mutableStateOf(false) }
     // Back from a page inside another page goes to that page, otherwise to the list.
     val goBack: () -> Unit = {
         val p = page
@@ -332,9 +345,13 @@ fun SettingsScreen(
                     ButtonGuideSettings(activity)
                 }
                 SettingsGroup("Home Screen & Consoles") {
-                    HomeLookSection(activity)
-                    GameCard("Console pictures", "Pictures, their order, and the slideshow for each console on the home screen.",
-                        SETTINGS_LOOK, tile = "🖼", subtitleLines = 2) { page = "pictures" }
+                    HomeLookSection(activity) { showProDialog = true }
+                    val picSummary = if (com.pockettaco.salsa.Custom.slideshow) {
+                        "Slideshow on (${com.pockettaco.salsa.Custom.slideMillis / 1000.0}s) · customize pictures & order"
+                    } else {
+                        "Slideshow off · customize pictures & order"
+                    }
+                    GameCard("Console pictures", picSummary, SETTINGS_LOOK, tile = "🖼", subtitleLines = 2) { page = "pictures" }
                 }
                 SettingsGroup("Game Lists & Box Art") {
                     BoxArtSection(activity)
@@ -342,6 +359,73 @@ fun SettingsScreen(
                     GameNamesSection(activity)
                     SettingsDivider()
                     FavoriteButtonSection(activity)
+                }
+                SettingsGroup("Sound & Haptics") {
+                    val soundView = androidx.compose.ui.platform.LocalView.current
+                    var uiSounds by remember { mutableStateOf(activity.settings.uiSounds) }
+                    var uiHaptics by remember { mutableStateOf(activity.settings.uiHaptics) }
+                    var soundPack by remember { mutableStateOf(activity.settings.soundPack) }
+                    val proActive = com.pockettaco.salsa.ProBilling.isPro
+                    SettingSwitch("UI navigation sounds",
+                        "Subtle synthesized console clicks and chimes when moving or selecting in menus.",
+                        uiSounds) { uiSounds = it; activity.settings.uiSounds = it }
+                    if (uiSounds) {
+                        Text("UI sound pack", color = Color.White)
+                        Text(
+                            if (proActive) "Pick the audio style used for menu navigation and selections."
+                            else "Classic is included free. 8-Bit, Chime, and Soft Cartridge come with Taco Pro.",
+                            color = Color(0xFFAAAAAA),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        val packs = listOf(
+                            Triple("classic", "Classic", false),
+                            Triple("8bit", "8-Bit Pulse", true),
+                            Triple("chime", "Chime", true),
+                            Triple("soft", "Soft", true),
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            packs.forEach { (id, label, isProPack) ->
+                                val locked = isProPack && !proActive
+                                val picked = soundPack == id && !locked
+                                OutlinedButton(
+                                    onClick = {
+                                        if (locked) {
+                                            com.pockettaco.salsa.Feedback.tick(soundView)
+                                            showProDialog = true
+                                        } else {
+                                            soundPack = id
+                                            activity.settings.soundPack = id
+                                            com.pockettaco.salsa.Feedback.confirm(soundView)
+                                        }
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        if (picked) 2.dp else 1.dp,
+                                        if (picked) Color(0xFFFFD25A) else Color(0xFF555568),
+                                    ),
+                                ) {
+                                    Text(
+                                        (if (picked) "✓ " else "") + label,
+                                        color = if (picked) Color(0xFFFFD25A) else Color.White,
+                                    )
+                                    if (locked) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "PRO",
+                                            color = Color(0xFF1A1200),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier
+                                                .background(Color(0xFFFFD25A), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingSwitch("Tactile haptic feedback",
+                        "Gentle vibration ticks on controller and touch navigation.",
+                        uiHaptics) { uiHaptics = it; activity.settings.uiHaptics = it }
                 }
                 SettingsGroup("Touch") {
                     TouchControlsSection(activity)
@@ -354,10 +438,22 @@ fun SettingsScreen(
                         "Skips the startup animation so Taco Launcher opens faster.",
                         skipSplash, Applies.RESTART) { skipSplash = it; activity.settings.showSplash = !it }
                     var keepRunning by remember { mutableStateOf(activity.settings.keepRunning) }
+                    val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                        com.pockettaco.salsa.KeepAliveService.update(activity)
+                    }
                     SettingSwitch("Keep running in the background",
                         "Keeps Taco Launcher where you left it when you switch to another app, instead of Android closing it. " +
                             "Shows a small note in your notifications.",
-                        keepRunning) { keepRunning = it; activity.settings.keepRunning = it; com.pockettaco.salsa.KeepAliveService.update(activity) }
+                        keepRunning) {
+                        keepRunning = it
+                        activity.settings.keepRunning = it
+                        if (it && Build.VERSION.SDK_INT >= 33 &&
+                            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            com.pockettaco.salsa.KeepAliveService.update(activity)
+                        }
+                    }
                     SettingsDivider()
                     Text("App icon", color = Color.White)
                     Text("The Taco Launcher icon on your phone's home screen and app list.",
@@ -406,12 +502,25 @@ fun SettingsScreen(
                     Button(onClick = onPickFolder) { Text("Choose games folder") }
                     OutlinedButton(onClick = onRescan) { Text("Look for new games") }
                 }
+                var hiddenCount by remember { mutableIntStateOf(activity.settings.hiddenGames.size) }
+                if (hiddenCount > 0) {
+                    OutlinedButton(onClick = {
+                        activity.settings.unhideAllGames()
+                        hiddenCount = 0
+                    }) { Text("Show $hiddenCount hidden game(s) again") }
+                }
                 SettingsDivider()
                 SystemsSection(activity, onRescan)
             }
             SettingsGroup("RetroArch Integration", "Taco Launcher works with any emulator. RetroArch gets extra " +
                 "options because Taco Launcher can set it up for you.") {
-                GameCard("Open RetroArch options", "Picture, menu and quitting, saving and resuming, real console looks",
+                val st = activity.settings
+                val raSummary = listOf(
+                    if (st.retroArchFullScreen) "Full screen" else "Pop-up window",
+                    when (st.raExtras) { "all" -> "All overrides"; "none" -> "Clean start"; else -> "Remaps kept" },
+                    if (st.raStateHotkeys) "Hotkeys on" else "Hotkeys off",
+                ).joinToString(" · ")
+                GameCard("Open RetroArch options", raSummary,
                     SETTINGS_LOOK, tile = "▶", subtitleLines = 2) { page = "retroarch" }
             }
             }
@@ -426,6 +535,9 @@ fun SettingsScreen(
                         subtitleLines = 3) {
                         activity.settings.setupDone = false; activity.recreate()
                     }
+                }
+                SettingsGroup("My controls & hotkeys", "Your active button bindings and in-game shortcuts right now.") {
+                    ControlsCheatSheet(activity)
                 }
                 SettingsGroup("Checklist", "A quick check of the permissions, folders and emulators Taco Launcher needs. " +
                     "Each item shows a tick, or a button that takes you straight to the fix.") {
@@ -442,6 +554,9 @@ fun SettingsScreen(
         }
     }
     ScrollHints(scroll)
+    }
+    if (showProDialog) {
+        TacoProDialog(activity = activity, askOnceInvite = false) { showProDialog = false }
     }
 }
 
@@ -532,7 +647,33 @@ private fun RetroArchGamesSection(activity: MainActivity, onAdjustPicture: () ->
         ask, Applies.NOW) { ask = it; st.raAskBeforeSwitch = it }
     RaChoice(activity, "pauseMenu", "Pause the game while the menu is open",
         "Freezes the game whenever RetroArch's menu is showing.")
+    var cheevos by remember { mutableStateOf(st.raAchievements) }
+    SettingSwitch("RetroAchievements",
+        "Turns on RetroAchievements in RetroArch so games track trophies (sign in once inside RetroArch → Settings → Achievements).",
+        cheevos, Applies.NEXT_GAME) { cheevos = it; st.raAchievements = it }
     SaveStateSettings(activity)
+    SettingsDivider()
+    var confirmRaReset by remember { mutableStateOf(false) }
+    if (!confirmRaReset) {
+        TextButton(onClick = { confirmRaReset = true }) { Text("Reset RetroArch options to defaults") }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                st.resetRetroArchDefaults()
+                full = st.retroArchFullScreen
+                picture = st.raPictureDefault
+                commands = st.raCommands
+                startMenu = st.raStartOpensMenu
+                ask = st.raAskBeforeSwitch
+                extras = st.raExtras
+                menuAbove = st.raMenuAboveTaco
+                cheevos = st.raAchievements
+                confirmRaReset = false
+                android.widget.Toast.makeText(activity, "RetroArch options reset to defaults.", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Yes, reset RetroArch options") }
+            TextButton(onClick = { confirmRaReset = false }) { Text("Cancel") }
+        }
+    }
     }
 }
 
@@ -550,10 +691,10 @@ private fun RaChoice(activity: MainActivity, key: String, title: String, about: 
 
 /** View, background, hidden systems and a reset for the home screen's look. */
 @Composable
-private fun HomeLookSection(activity: MainActivity) {
+private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     val custom = com.pockettaco.salsa.Custom
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -608,23 +749,43 @@ private fun HomeLookSection(activity: MainActivity) {
     Text("A built-in colour or your own picture behind Taco Launcher's menus.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val proActive = com.pockettaco.salsa.ProBilling.isPro
         com.pockettaco.salsa.BACKDROPS.forEachIndexed { i, b ->
-            val picked = custom.background == i
+            val locked = b.pro && !proActive
+            val picked = custom.background == i && !locked
             Column(
                 Modifier.clip(RoundedCornerShape(12.dp))
                     .border(if (picked) 3.dp else 1.dp, if (picked) Color.White else Color(0xFF444444), RoundedCornerShape(12.dp))
-                    .clickable { custom.background = i }
+                    .clickable {
+                        if (locked) onNeedPro() else custom.background = i
+                    }
                     .padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(b.glow, b.top, b.bottom))))
+                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(b.glow, b.top, b.bottom)))) {
+                    if (locked) {
+                        Text(
+                            "PRO",
+                            color = Color(0xFF1A1200),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .background(Color(0xFFFFD25A), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 3.dp),
+                        )
+                    }
+                }
                 Text(b.name, color = Color.White, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { picker.launch("image/*") }) { Text("Use a picture") }
+        OutlinedButton(onClick = {
+            picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }) { Text("Use a picture") }
         if (custom.background == -1) TextButton(onClick = { custom.backgroundFile().delete(); custom.background = 0 }) {
             Text("Remove picture")
         }
@@ -641,18 +802,69 @@ private fun HomeLookSection(activity: MainActivity) {
     }
 }
 
-/** Cover pictures for games, downloaded as they show up. */
+/** Cover pictures for games, downloaded as they show up or scraped across your whole library. */
 @Composable
 private fun BoxArtSection(activity: MainActivity) {
-    var on by remember { mutableStateOf(activity.settings.boxArt) }
+    val st = activity.settings
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(st.boxArt) }
+    var snap by remember { mutableStateOf(st.boxArtSnapFallback) }
+    var crop by remember { mutableStateOf(st.boxArtCrop) }
     var cleared by remember { mutableStateOf(false) }
+    var scraping by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     SettingSwitch("Show box art",
         "Shows each game's cover picture in your game lists. Each one downloads the first time it's needed, then " +
             "stays on your phone. Works best when game files have their full names, like \"Pokemon - Crystal Version (USA)\". " +
             "Not available for Arcade.",
-        on, Applies.NOW) { on = it; activity.settings.boxArt = it }
-    if (on) OutlinedButton(onClick = { com.pockettaco.salsa.BoxArt.clear(); cleared = true }) {
-        Text(if (cleared) "✓ Done. Pictures will download again" else "Download all box art again (clears saved pictures)")
+        on, Applies.NOW) { on = it; st.boxArt = it }
+    if (on) {
+        SettingSwitch("Use screenshot when cover is missing",
+            "Falls back to a gameplay screenshot from libretro-thumbnails if no box cover is found.",
+            snap, Applies.NOW) { snap = it; st.boxArtSnapFallback = it }
+        SettingSwitch("Fill grid tiles with cover art",
+            "Crops game covers to fill square Grid view tiles edge-to-edge instead of fitting inside with borders.",
+            crop, Applies.NOW) { crop = it; st.boxArtCrop = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !scraping,
+                onClick = {
+                    scraping = true
+                    cleared = false
+                    scope.launch {
+                        val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            loadLibrary(activity).values.flatten()
+                        }
+                        com.pockettaco.salsa.BoxArt.scrapeLibrary(all, snap) { done, total ->
+                            progress = done to total
+                        }
+                        scraping = false
+                    }
+                },
+            ) {
+                Text(
+                    progress?.let { (d, t) ->
+                        if (scraping) "Downloading $d / $t…"
+                        else if (t == 0) "✓ All covers downloaded"
+                        else "✓ Checked $t games"
+                    } ?: "Download missing box art",
+                )
+            }
+            OutlinedButton(
+                enabled = !scraping,
+                onClick = { com.pockettaco.salsa.BoxArt.clear(); cleared = true; progress = null },
+            ) {
+                Text(if (cleared) "✓ Cleared" else "Clear & re-download")
+            }
+        }
+        if (scraping) {
+            progress?.let { (d, t) ->
+                if (t > 0) LinearProgressIndicator(
+                    progress = { (d.toFloat() / t).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
+        }
     }
 }
 
@@ -693,20 +905,155 @@ private fun AboutSection(activity: MainActivity) {
     val version = runCatching {
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
     }.getOrNull()
+    val pro = com.pockettaco.salsa.ProBilling.isPro
+    val price = com.pockettaco.salsa.ProBilling.priceLabel
+    val busy = com.pockettaco.salsa.ProBilling.busy
+    val status = com.pockettaco.salsa.ProBilling.statusMessage
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0x18FFD25A), RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0x55FFD25A), RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (pro) "★ Taco Pro (Active)" else "★ Upgrade to Taco Pro",
+                color = Color(0xFFFFD25A),
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (!pro && price != null) {
+                Text(
+                    "$price · One-time",
+                    color = Color(0xFF1A1200),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(Color(0xFFFFD25A), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        if (pro) {
+            Text(
+                "Thank you for supporting Taco Launcher! All Pro backdrops, retro UI sound packs, and the status bar badge are unlocked.",
+                color = Color.White,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            var showBadge by remember { mutableStateOf(activity.settings.proBadge) }
+            SettingSwitch(
+                "Show PRO badge in status bar",
+                "Displays a subtle gold PRO pill next to TACO LAUNCHER at the top of the screen.",
+                showBadge,
+            ) { showBadge = it; activity.settings.proBadge = it }
+            OutlinedButton(
+                onClick = { com.pockettaco.salsa.ProBilling.restorePurchases() },
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Check Google Play purchase")
+            }
+        } else {
+            Text(
+                "One-time optional upgrade (no subscriptions, no ads ever). Includes 4 animated backdrops (Famicom, " +
+                    "CRT Neon, Atomic, Emerald), 3 retro UI sound packs, and the gold PRO status badge.",
+                color = Color(0xFFE6E6F2),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { com.pockettaco.salsa.ProBilling.launchUpgrade(activity) },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("about_taco_pro_upgrade_button"),
+                ) {
+                    Text(
+                        when {
+                            busy -> "Connecting…"
+                            price != null -> "Upgrade ($price)"
+                            else -> "Upgrade to Taco Pro"
+                        },
+                        maxLines = 1,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { com.pockettaco.salsa.ProBilling.restorePurchases() },
+                    enabled = !busy,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("about_taco_pro_restore_button"),
+                ) {
+                    Text("Restore", maxLines = 1)
+                }
+            }
+        }
+        if (status != null) {
+            Text(
+                status,
+                color = if (pro) Color(0xFF4CFF9A) else Color(0xFFFFC107),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
     Text("🌮 Taco Launcher ${version ?: ""}", color = Color(0xFFFFD25A), fontWeight = FontWeight.Bold)
     Text("Designed by: Joey Wayne Erickson (2026)", color = Color.White)
-    Text("Check out his other projects @", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
-    TextButton(onClick = {
-        runCatching {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }) { Text("github.com/joeywbarker") }
+    Text("Source code & community:", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            runCatching {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }) { Text("github.com/joeywbarker/taco-launcher") }
+        TextButton(onClick = {
+            runCatching {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher/blob/main/PRIVACY.md"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }) { Text("Privacy Policy") }
+    }
     Text("Taco Launcher is an independent, fan-made app. It is not affiliated with, endorsed by, or sponsored by GameSir, the makers of the Pocket Taco, RetroArch / Libretro, or any other company. All product names and trademarks belong to their respective owners and are used only to describe compatibility.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
-    Text("Console and controller pictures: Creative Commons artwork, released by its artist for RetroArch. " +
-        "Used under its license; full credit is in the README.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+    Text("Console and controller pictures: Creative Commons artwork released for RetroArch by its artist.",
+        color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
+    Text("Screen look shaders & borders: unchanged from libretro/slang-shaders & glsl-shaders — Game Boy borders & shaders by Harlequin (GPL v3+); LCD Grid by cgwg (GPL); CRT-Geom by cgwg, Themaister & DOLLS (GPL); NTSC-Adaptive by Themaister & hunterk (GPL); GBC/GBA color by Pokefan531 & hunterk (public domain).",
+        color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Text("No games are included. Only play games you own.", color = Color(0xFFAAAAAA),
         style = MaterialTheme.typography.bodySmall)
+}
+
+/** Quick dynamic cheat-sheet of the user's current controller & hotkey bindings. */
+@Composable
+private fun ControlsCheatSheet(activity: MainActivity) {
+    val st = activity.settings
+    val fav = st.favoriteButton?.label ?: "Off"
+    val sel = buttonName(st.selectKey)
+    val back = buttonName(st.backKey)
+    val hold = st.raHotkeyButton.label
+    val lines = listOf(
+        "Menus: Select / Open" to sel,
+        "Menus: Back / Close" to back,
+        "Game list: Star favorite" to fav,
+        "Game list: A–Z jump" to "L / R",
+        "Game list: Switch view" to "Select",
+        "Home / Game: Menu" to "Start",
+        "In RetroArch: Menu" to if (st.raCommands) "Select + Start" else "RetroArch setting",
+        "In RetroArch: Quick save / load" to if (st.raStateHotkeys) "$hold + ${st.raSaveButton.label} / $hold + ${st.raLoadButton.label}" else "Off",
+        "In RetroArch: Cycle shaders" to if (st.raStateHotkeys && st.raShaderHotkeys) "$hold + L2 / R2" else "Off",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        lines.forEach { (action, combo) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(action, color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(combo, color = Color(0xFFFFD25A), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 /**

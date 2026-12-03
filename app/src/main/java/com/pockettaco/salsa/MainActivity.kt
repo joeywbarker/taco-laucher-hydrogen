@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { if (tiltOn) tilt.disable() }
         runCatching { unregisterReceiver(screenOff) }
+        ProBilling.end()
         super.onDestroy()
     }
 
@@ -119,12 +120,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         settings = Settings(this)
+        ProBilling.init(this)
+        if (savedInstanceState == null && settings.setupDone) {
+            settings.launchCount += 1
+        }
         BoxArt.init(this)
         // Read the phone's app list in the background now, so the Apps screen opens at once.
         AppCache.warmUp(this)
         Custom.init(this)
         GameNames.load(settings)
         TouchControls.load(settings)
+        Feedback.load(settings)
         watcher = ControllerWatcher(this, settings)
         // Attaching the Taco while Taco Launcher is already open leaves it as it is:
         // no intro and no restart, just the Taco layout.
@@ -150,9 +156,16 @@ class MainActivity : ComponentActivity() {
                 } else onBackRequest?.invoke()
             }
         })
-        if (settings.openOnConnect && !hasBluetoothPermission(this) && android.os.Build.VERSION.SDK_INT >= 31) {
-            requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 1)
+        val startupPermissions = buildList {
+            if (settings.openOnConnect && !hasBluetoothPermission(this@MainActivity) && android.os.Build.VERSION.SDK_INT >= 31) {
+                add(android.Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (settings.keepRunning && android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
+        if (startupPermissions.isNotEmpty()) requestPermissions(startupPermissions.toTypedArray(), 1)
     }
 
     /**
@@ -185,6 +198,11 @@ class MainActivity : ComponentActivity() {
         watcher.start()
         started = true
         updateScreenMode()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ProBilling.onResume()
     }
     override fun onStop() {
         watcher.stop()
@@ -309,7 +327,9 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                if (event.action == KeyEvent.ACTION_UP) onBackRequest?.invoke()
+                if (event.action == KeyEvent.ACTION_UP && onBackRequest?.invoke() == true) {
+                    Feedback.back(window?.decorView)
+                }
                 return true
             }
         }

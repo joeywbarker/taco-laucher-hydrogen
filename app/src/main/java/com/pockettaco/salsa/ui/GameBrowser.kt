@@ -48,6 +48,7 @@ private sealed interface Screen {
     data object Recent : Screen
     data object Apps : Screen
     data object GetEmulators : Screen
+    data class Search(val system: GameSystem? = null) : Screen
 }
 
 /**
@@ -111,10 +112,15 @@ fun GameBrowser(
     }
     // Worked out once per change, not on every redraw (thousands of games make this slow).
     val customVersion = Custom.version.intValue
+    var hiddenTick by remember { mutableIntStateOf(0) }
     val shown = remember(library, customVersion) { arrange(library.entries.map { it.key to it.value }) }
-    val allGames = remember(shown) { shown.flatMap { it.second } }
+    val allGames = remember(shown, hiddenTick) {
+        shown.flatMap { it.second }.filterNot { activity.settings.isGameHidden(it) }
+    }
     val allFavorites = remember(allGames, customVersion) { Custom.favoritesIn(allGames) }
-    val recent = remember(library, customVersion) { Custom.recentIn(library) }
+    val recent = remember(library, customVersion, hiddenTick) {
+        Custom.recentIn(library).filterNot { activity.settings.isGameHidden(it) }
+    }
 
     DisposableEffect(screen) {
         val handler: () -> Boolean = {
@@ -186,26 +192,47 @@ fun GameBrowser(
                         onPickFolder = onPickFolder,
                         onRescan = onRescan,
                         onPlayGame = { play(it) },
+                        onSearch = { screen = Screen.Search() },
                     )
                     is Screen.Games -> GamesList(activity, s.system, library[s.system].orEmpty(), emulators,
                         favoritesOnly = s.favorites, recentOnly = s.recent, onPlay = play, onRandom = playRandom,
                         onOpenFavorites = { screen = Screen.Games(s.system, favorites = true) },
                         onOpenRecent = { screen = Screen.Games(s.system, recent = true) },
+                        onOpenSearch = { screen = Screen.Search(s.system) },
+                        onHiddenChanged = { hiddenTick++ },
                         onRescan = onRescan, onGetEmulators = { screen = Screen.GetEmulators }) {
                         screen = if (s.favorites || s.recent) Screen.Games(s.system) else Screen.Home
                     }
                     Screen.Favorites -> AllGamesList(activity, "★ Favorites", "${allFavorites.size} games from every system",
-                        allFavorites, "Random favorite", null, onPlay = play, onRandom = playRandom) {
+                        allFavorites, "Random favorite", null, onPlay = play, onRandom = playRandom,
+                        onHiddenChanged = { hiddenTick++ }) {
                         screen = Screen.Home
                     }
                     Screen.Recent -> AllGamesList(activity, "🕘 Recently played", "Your last ${recent.size} different games",
                         recent, "Random recent", "Nothing played yet. Games you start show up here, newest first.",
-                        onPlay = play, onRandom = playRandom) {
+                        onPlay = play, onRandom = playRandom, onHiddenChanged = { hiddenTick++ }) {
                         screen = Screen.Home
                     }
                     Screen.Apps -> EmulatorList(activity, emulators,
                         onGetMore = { screen = Screen.GetEmulators }) { screen = Screen.Home }
                     Screen.GetEmulators -> GetEmulatorsList(activity, emulators) { screen = Screen.Home }
+                    is Screen.Search -> {
+                        var searchMenuFor by remember { mutableStateOf<Game?>(null) }
+                        if (searchMenuFor != null) {
+                            val g = searchMenuFor!!
+                            GameMenu(activity, g, onPlay = { searchMenuFor = null; play(g) },
+                                onHiddenChanged = { hiddenTick++ }) { searchMenuFor = null }
+                        } else {
+                            GameSearchScreen(
+                                activity = activity,
+                                allGames = shown.flatMap { it.second },
+                                systemFilter = s.system,
+                                onPlay = play,
+                                onMenu = { searchMenuFor = it },
+                                onBack = { screen = s.system?.let { sys -> Screen.Games(sys) } ?: Screen.Home },
+                            )
+                        }
+                    }
                 }
             }
             if (setupFor == null) HintBar(activity, browserHints(activity, screen))
@@ -262,6 +289,8 @@ private fun GamesList(
     onRandom: (List<Game>) -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenRecent: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onHiddenChanged: () -> Unit,
     onRescan: () -> Unit,
     onGetEmulators: () -> Unit,
     onBack: () -> Unit,
@@ -278,13 +307,35 @@ private fun GamesList(
             onRescan()
         }
     }
-    val favorites = Custom.favoritesIn(games)
-    val recentGames = Custom.recentFor(games)
+    var hiddenVersion by remember { mutableIntStateOf(0) }
+    val visibleGames = remember(games, hiddenVersion, activity.settings.hiddenGames) {
+        games.filterNot { activity.settings.isGameHidden(it) }
+    }
+    val hiddenCount = games.size - visibleGames.size
+    var sortMode by remember { mutableStateOf(activity.settings.gameSort) }
+    val favorites = Custom.favoritesIn(visibleGames)
+    val recentGames = Custom.recentFor(visibleGames)
     val inFolder = favoritesOnly || recentOnly
-    val list = when {
-        favoritesOnly -> favorites
-        recentOnly -> recentGames
-        else -> games
+    val list = remember(visibleGames, favorites, recentGames, favoritesOnly, recentOnly, sortMode) {
+        when {
+            favoritesOnly -> favorites
+            recentOnly -> recentGames
+            else -> when (sortMode) {
+                "recent" -> visibleGames.sortedWith(
+                    compareByDescending<Game> { PlayTime.lastPlayed(activity, it) }
+                        .thenBy { GameNames.sortKey(it.title) },
+                )
+                "playtime" -> visibleGames.sortedWith(
+                    compareByDescending<Game> { PlayTime.seconds(activity, it) }
+                        .thenBy { GameNames.sortKey(it.title) },
+                )
+                "favorites" -> visibleGames.sortedWith(
+                    compareByDescending<Game> { it in favorites }
+                        .thenBy { GameNames.sortKey(it.title) },
+                )
+                else -> visibleGames
+            }
+        }
     }
     val choices = remember(emulators) { emulatorChoices(activity, system, emulators) }
     var current by remember(choices) { mutableStateOf(currentEmulator(activity, system, emulators)) }
@@ -292,18 +343,19 @@ private fun GamesList(
     var focused by remember { mutableStateOf<Game?>(null) }
     val gridState = rememberLazyGridState()
 
-    GameButtons(activity, menuOpen = menuFor != null, focused = { focused?.takeIf { it in games } },
+    GameButtons(activity, menuOpen = menuFor != null, focused = { focused?.takeIf { it in visibleGames } },
         onMenu = { menuFor = it }, onSelect = { Custom.nextGameView(system.id) })
 
     menuFor?.let { game ->
-        GameMenu(activity, game, onPlay = { menuFor = null; onPlay(game) }) { menuFor = null }
+        GameMenu(activity, game, onPlay = { menuFor = null; onPlay(game) },
+            onHiddenChanged = { hiddenVersion++; onHiddenChanged() }) { menuFor = null }
         return
     }
 
     // L / R jump to the previous / next letter, with a big letter shown for a moment.
     var jumpLetter by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val headerRows = (if (!inFolder && Custom.lastIn(games) != null) 1 else 0) + (if (!inFolder) 2 else 0)
+    val headerRows = (if (!inFolder && Custom.lastIn(visibleGames) != null) 1 else 0) + (if (!inFolder) 2 else 0)
     val latestList by rememberUpdatedState(list)
     val menuOpen by rememberUpdatedState(menuFor != null)
     DisposableEffect(Unit) {
@@ -362,18 +414,31 @@ private fun GamesList(
                 Text(
                     if (favoritesOnly) "${systemName(system)} · ${list.size} favorites"
                     else if (recentOnly) "${systemName(system)} · last ${list.size} games, newest first"
-                    else "${games.size} games · ${current?.name ?: "no emulator yet"}" + if (games.size > 12) " · L / R: jump A–Z" else "",
+                    else "${visibleGames.size} games · ${current?.name ?: "no emulator yet"}" +
+                        (if (hiddenCount > 0) " · $hiddenCount hidden" else "") +
+                        if (visibleGames.size > 12 && (sortMode == "az" || sortMode == "favorites")) " · L / R: jump A–Z" else "",
                     color = TextDim, fontSize = 13.sp,
                 )
             }
         }
         val view = Custom.gameView(system.id)
+        val sortModes = listOf("az" to "A–Z", "favorites" to "★ First", "recent" to "Recent", "playtime" to "Most played")
+        val sortLabel = sortModes.firstOrNull { it.first == sortMode }?.second ?: "A–Z"
         // One slim row of small buttons instead of big cards, so the games get the screen.
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToolbarButton("←", "Back", SETTINGS_LOOK, toolbarFocus, onBack)
+            if (!inFolder && visibleGames.isNotEmpty()) {
+                ToolbarButton("🔍", "Search", SEARCH_LOOK, onClick = onOpenSearch)
+                ToolbarButton("↕", sortLabel, SETTINGS_LOOK) {
+                    val idx = sortModes.indexOfFirst { it.first == sortMode }
+                    val next = sortModes[(idx + 1) % sortModes.size].first
+                    sortMode = next
+                    activity.settings.gameSort = next
+                }
+            }
             ToolbarButton("🎲", "Random", RANDOM_LOOK) { onRandom(list) }
             if (choices.isEmpty()) ToolbarButton("↓", "Get an emulator", EMULATORS_LOOK, onClick = onGetEmulators)
             else ToolbarButton("▶", "Open ${current?.name ?: "emulator"}", EMULATORS_LOOK) {
@@ -388,6 +453,11 @@ private fun GamesList(
             if (!inFolder) ToolbarButton("📁", if (systemFolder == null) "Add folder" else folderLabel(systemFolder), SETTINGS_LOOK) {
                 folderPicker.launchFolderPicker()
             }
+            if (!inFolder && hiddenCount > 0) ToolbarButton("👁", "Unhide ($hiddenCount)", SETTINGS_LOOK) {
+                activity.settings.unhideAllGames()
+                hiddenVersion++
+                onHiddenChanged()
+            }
         }
         if (recentOnly && list.isEmpty()) {
             Text("Nothing played on ${systemName(system)} yet. Games you start show up here, newest first.",
@@ -398,6 +468,7 @@ private fun GamesList(
             NoFavoritesYet(activity)
             return@Column
         }
+        val cropCovers = remember { activity.settings.boxArtCrop }
         LazyVerticalGrid(
             GridCells.Fixed(if (view == GameView.GRID) 3 else 1),
             Modifier.fillMaxSize().padding(horizontal = if (view == GameView.GRID) 10.dp else 0.dp),
@@ -405,7 +476,7 @@ private fun GamesList(
             contentPadding = PaddingValues(vertical = 6.dp),
         ) {
             // Jump back into this system's last game.
-            val last = if (inFolder) null else Custom.lastIn(games)
+            val last = if (inFolder) null else Custom.lastIn(visibleGames)
             if (last != null) item("continue", span = { GridItemSpan(maxLineSpan) }) {
                 GameRow("▶  Continue: ${last.label}", look, onLongClick = { menuFor = last }) { onPlay(last) }
             }
@@ -422,14 +493,30 @@ private fun GamesList(
                 val onFocused = { focused = game }
                 val onHold = { menuFor = game }
                 val art = if (view == GameView.COMPACT) null else com.pockettaco.salsa.rememberBoxArt(activity, game)
+                val subtitle = if (view == GameView.LIST) gameSubtitle(activity, game) else null
                 when (view) {
-                    GameView.LIST -> GameCard(title, PlayTime.summary(activity, game), look = look, focusRequester = focus, image = art,
+                    GameView.LIST -> GameCard(title, subtitle, look = look, focusRequester = focus, image = art,
                         onFocused = onFocused, onLongClick = onHold) { onPlay(game) }
-                    GameView.GRID -> GameTile(title, look, focus, onFocused, onHold, image = art) { onPlay(game) }
+                    GameView.GRID -> GameTile(title, look, focus, onFocused, onHold, image = art, cropCover = cropCovers) { onPlay(game) }
                     GameView.COMPACT -> GameRow(title, look, focus, onFocused, onHold) { onPlay(game) }
                 }
             }
         }
+    }
+}
+
+private fun gameSubtitle(activity: MainActivity, game: Game): String? {
+    val parts = GameNames.parse(game.title)
+    val meta = buildList {
+        if (parts.regions.isNotEmpty() && !GameNames.showRegion && !GameNames.showFullName) add(parts.regions.joinToString("/"))
+        parts.year?.takeIf { !GameNames.showYear && !GameNames.showFullName }?.let { add(it) }
+    }.joinToString(" · ")
+    val play = PlayTime.summary(activity, game)
+    return when {
+        play != null && meta.isNotEmpty() -> "$meta · $play"
+        play != null -> play
+        meta.isNotEmpty() -> meta
+        else -> null
     }
 }
 
@@ -444,6 +531,7 @@ private fun AllGamesList(
     emptyText: String?,
     onPlay: (Game) -> Unit,
     onRandom: (List<Game>) -> Unit,
+    onHiddenChanged: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     var menuFor by remember { mutableStateOf<Game?>(null) }
@@ -452,7 +540,8 @@ private fun AllGamesList(
     GameButtons(activity, menuOpen = menuFor != null, focused = { focused?.takeIf { it in favorites } },
         onMenu = { menuFor = it }, onSelect = null)
     menuFor?.let { game ->
-        GameMenu(activity, game, onPlay = { menuFor = null; onPlay(game) }) { menuFor = null }
+        GameMenu(activity, game, onPlay = { menuFor = null; onPlay(game) },
+            onHiddenChanged = onHiddenChanged) { menuFor = null }
         return
     }
     val target = focused?.takeIf { it in favorites } ?: favorites.firstOrNull()
@@ -483,9 +572,12 @@ private fun AllGamesList(
             items(favorites, key = { it.uri.toString() }) { game ->
                 val look = lookFor(game.system.id)
                 val star = if (emptyText != null && Custom.isFavorite(game)) "★ " else ""
-                GameCard(star + game.label, systemName(game.system), look, tile = look.short,
+                val art = rememberBoxArt(activity, game) ?: Custom.icon(game.system.id)
+                val play = PlayTime.summary(activity, game)
+                val sub = if (play != null) "${systemName(game.system)} · $play" else systemName(game.system)
+                GameCard(star + game.label, sub, look, tile = look.short,
                     focusRequester = if (game == target) gameFocus else null,
-                    image = Custom.icon(game.system.id),
+                    image = art,
                     onFocused = { focused = game }, onLongClick = { menuFor = game }) { onPlay(game) }
             }
         }
@@ -541,8 +633,23 @@ private fun GameButtons(
 
 /** Hold A on a game (or press Start) for this. */
 @Composable
-private fun GameMenu(activity: MainActivity, game: Game, onPlay: () -> Unit, onClose: () -> Unit) {
+private fun GameMenu(
+    activity: MainActivity,
+    game: Game,
+    onPlay: () -> Unit,
+    onHiddenChanged: () -> Unit = {},
+    onClose: () -> Unit,
+) {
     val first = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val err = BoxArt.setCustom(activity, game, uri)
+                Toast.makeText(activity, err ?: "✓ Cover picture updated", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     LaunchedEffect(FocusKick.count.intValue) { withFrameNanos { }; runCatching { first.requestFocus() } }
     DisposableEffect(Unit) {
         val previous = activity.onBackRequest
@@ -685,6 +792,30 @@ private fun GameMenu(activity: MainActivity, game: Game, onPlay: () -> Unit, onC
                 }
                 GameCard("Screen layout", layout.label + " · where the picture sits in RetroArch",
                     EMULATORS_LOOK, tile = "▭") { pickingLayout = true }
+            }
+            if (BoxArt.supports(game.system.id)) item("refresh_art") {
+                GameCard("Refresh cover picture", "Clears this game's saved cover and fetches it again",
+                    SETTINGS_LOOK, tile = "↺") {
+                    BoxArt.clearOne(game)
+                    scope.launch { BoxArt.fetch(game, activity.settings.boxArtSnapFallback) }
+                    Toast.makeText(activity, "Refreshing cover…", Toast.LENGTH_SHORT).show()
+                    onClose()
+                }
+            }
+            item("custom_art") {
+                GameCard("Pick custom cover picture", "Choose any image from your phone for this game",
+                    SETTINGS_LOOK, tile = "🖼") {
+                    coverPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            }
+            item("hide_game") {
+                GameCard("Hide game from list", "Keeps the file on your phone. Unhide in toolbar or Settings.",
+                    SETTINGS_LOOK, tile = "👁") {
+                    activity.settings.hideGame(game)
+                    onHiddenChanged()
+                    Toast.makeText(activity, "Hidden ${game.label}", Toast.LENGTH_SHORT).show()
+                    onClose()
+                }
             }
             item("cancel") { GameCard("Cancel", null, SETTINGS_LOOK, tile = "✕", onClick = onClose) }
         }

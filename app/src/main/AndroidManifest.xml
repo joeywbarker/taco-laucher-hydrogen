@@ -11,6 +11,7 @@
     <!-- A quiet "running" note so Android doesn't close Taco Launcher in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only to send RetroArch its "open menu" and "quit" commands on this phone (127.0.0.1). -->
 
     <!-- Lets the launcher see every app that has a home-screen icon. -->

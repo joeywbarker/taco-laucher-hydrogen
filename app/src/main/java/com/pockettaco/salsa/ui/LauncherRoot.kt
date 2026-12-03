@@ -171,6 +171,34 @@ fun LauncherRoot(activity: MainActivity) {
                     }
                 }
             }
+            var showProInvite by remember {
+                mutableStateOf(
+                    activity.settings.setupDone &&
+                        activity.settings.launchCount >= 4 &&
+                        !activity.settings.proPromptShown &&
+                        !ProBilling.isPro
+                )
+            }
+            LaunchedEffect(mounted, setupDone, splashGone, showSettings, adjustingLine, adjustingPicture, ProBilling.isPro) {
+                if (ProBilling.isPro) {
+                    showProInvite = false
+                } else if (mounted && setupDone && splashGone && !showSettings && !adjustingLine && !adjustingPicture &&
+                    activity.settings.launchCount >= 4 && !activity.settings.proPromptShown
+                ) {
+                    activity.settings.proPromptShown = true
+                    showProInvite = true
+                }
+            }
+            if (showProInvite && mounted && setupDone && splashGone && !showSettings && !adjustingLine && !adjustingPicture && !ProBilling.isPro) {
+                TacoProDialog(
+                    activity = activity,
+                    askOnceInvite = true,
+                    onDismiss = {
+                        activity.settings.proPromptShown = true
+                        showProInvite = false
+                    },
+                )
+            }
           }
         }
       }

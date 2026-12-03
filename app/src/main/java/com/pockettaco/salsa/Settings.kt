@@ -390,6 +390,98 @@ class Settings(context: Context) {
     fun folderFor(system: String): Uri? = prefs.getString("folder_$system", null)?.let(Uri::parse)
     fun setFolderFor(system: String, folder: Uri?) =
         prefs.edit().putString("folder_$system", folder?.toString()).apply()
+
+    // ---- Feel, Library QoL & Box Art extras ----
+
+    /** Subtle synthesized console UI clicks when moving or selecting in menus. */
+    var uiSounds: Boolean
+        get() = prefs.getBoolean("uiSounds", true)
+        set(v) { prefs.edit().putBoolean("uiSounds", v).apply(); Feedback.soundsEnabled = v }
+
+    /** Gentle haptic feedback on controller/touch navigation and selections. */
+    var uiHaptics: Boolean
+        get() = prefs.getBoolean("uiHaptics", true)
+        set(v) { prefs.edit().putBoolean("uiHaptics", v).apply(); Feedback.hapticsEnabled = v }
+
+    /** Active UI sound pack: "classic" (free), or Pro packs ("8bit", "chime", "soft"). */
+    var soundPack: String
+        get() {
+            val saved = prefs.getString("soundPack", "classic") ?: "classic"
+            return if (ProBilling.isPro && saved in setOf("classic", "8bit", "chime", "soft")) saved else "classic"
+        }
+        set(v) {
+            val chosen = if (v in setOf("classic", "8bit", "chime", "soft")) v else "classic"
+            prefs.edit().putString("soundPack", chosen).apply()
+            Feedback.soundPack = if (ProBilling.isPro) chosen else "classic"
+        }
+
+    /** Show the subtle gold PRO badge in the status bar when Taco Pro is unlocked. */
+    var proBadge: Boolean
+        get() = prefs.getBoolean("proBadge", true)
+        set(v) { prefs.edit().putBoolean("proBadge", v).apply(); ProBilling.setBadgeVisible(v) }
+
+    /** Number of app launches after initial setup (used to show the one-time Taco Pro invite). */
+    var launchCount: Int
+        get() = prefs.getInt("launchCount", 0)
+        set(v) = prefs.edit().putInt("launchCount", v.coerceAtLeast(0)).apply()
+
+    /** True once the one-time Taco Pro invite has been shown (never asks again). */
+    var proPromptShown: Boolean
+        get() = prefs.getBoolean("proPromptShown", false)
+        set(v) = prefs.edit().putBoolean("proPromptShown", v).apply()
+
+    /** Game list sort order: "az", "recent", "playtime", or "favorites". */
+    var gameSort: String
+        get() = prefs.getString("gameSort", "az").takeIf { it in setOf("az", "recent", "playtime", "favorites") } ?: "az"
+        set(v) = prefs.edit().putString("gameSort", v).apply()
+
+    /** Fall back to gameplay screenshots (Named_Snaps) when a box cover isn't available. */
+    var boxArtSnapFallback: Boolean
+        get() = prefs.getBoolean("boxArtSnapFallback", true)
+        set(v) = prefs.edit().putBoolean("boxArtSnapFallback", v).apply()
+
+    /** Fill square grid tiles edge-to-edge by cropping box art instead of letterboxing. */
+    var boxArtCrop: Boolean
+        get() = prefs.getBoolean("boxArtCrop", false)
+        set(v) = prefs.edit().putBoolean("boxArtCrop", v).apply()
+
+    /** Enable RetroAchievements in RetroArch games started from Taco Launcher. */
+    var raAchievements: Boolean
+        get() = prefs.getBoolean("raAchievements", false)
+        set(v) = prefs.edit().putBoolean("raAchievements", v).apply()
+
+    /** Individual games hidden from game lists, keyed as "systemId|fileKey". */
+    var hiddenGames: Set<String>
+        get() = prefs.getStringSet("hiddenGames", emptySet())?.toSet() ?: emptySet()
+        private set(v) = prefs.edit().putStringSet("hiddenGames", v).apply()
+
+    private fun gameHideKey(game: Game) = "${game.system.id}|" + fileKey(game.uri)
+
+    fun isGameHidden(game: Game): Boolean {
+        val h = hiddenGames
+        return h.isNotEmpty() && gameHideKey(game) in h
+    }
+
+    fun hideGame(game: Game) {
+        hiddenGames = hiddenGames + gameHideKey(game)
+    }
+
+    fun unhideAllGames() {
+        hiddenGames = emptySet()
+    }
+
+    /** Resets all RetroArch-specific launcher overrides back to sensible defaults. */
+    fun resetRetroArchDefaults() {
+        val ed = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("ra_") || it.startsWith("look_") }.forEach { ed.remove(it) }
+        listOf(
+            "raPictureDefault", "raCommands", "raStartOpensMenu", "raAskBeforeSwitch",
+            "raStateHotkeys", "raMenuAboveTaco", "raExtras", "lookSize",
+            "raHotkeyButton", "raSaveButton", "raLoadButton", "raShaderHotkeys",
+            "raSaveSlots", "retroArchFullScreen", "raScaleMode", "raPixelScale", "raAchievements",
+        ).forEach { ed.remove(it) }
+        ed.apply()
+    }
 }
 
 /** The buttons printed on the Pocket Taco, in the order Settings asks for them. */

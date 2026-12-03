@@ -18,8 +18,6 @@ import android.widget.LinearLayout
  */
 class FolderPickerBar(private val service: AccessibilityService) {
     private var bar: LinearLayout? = null
-    /** After "Use this folder", Android asks "Allow access?": answer it for a few seconds. */
-    @Volatile private var allowUntil = 0L
 
     private val wm get() = service.getSystemService(WindowManager::class.java)
 
@@ -30,7 +28,6 @@ class FolderPickerBar(private val service: AccessibilityService) {
         val picking = ButtonMapperState.pickingFolder
         if (picking && isPicker(pkg)) {
             show()
-            if (System.currentTimeMillis() < allowUntil) service.mainLooperPost(300) { pressAllow() }
         } else if (pkg != null && pkg != "com.android.systemui") {
             hide()
             if (!isPicker(pkg)) ButtonMapperState.pickingFolder = false
@@ -45,25 +42,13 @@ class FolderPickerBar(private val service: AccessibilityService) {
         val node = byId ?: listOf("Use this folder", "USE THIS FOLDER", "Select", "SELECT").firstNotNullOfOrNull { t ->
             root.findAccessibilityNodeInfosByText(t).firstOrNull()
         }
-        if (node != null && click(node)) allowUntil = System.currentTimeMillis() + 6000
-        service.mainLooperPost(400) { pressAllow() }
+        if (node != null) click(node)
     }
 
     fun cancel() {
         ButtonMapperState.pickingFolder = false
         hide()
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-    }
-
-    /** The "Allow Taco Launcher to access files in …?" question: press Allow (only right after Use this folder). */
-    private fun pressAllow() {
-        if (System.currentTimeMillis() > allowUntil) return
-        val root = service.rootInActiveWindow ?: return
-        if (!isPicker(root.packageName?.toString())) return
-        val node = root.findAccessibilityNodeInfosByViewId("android:id/button1").firstOrNull()
-            ?: listOf("Allow", "ALLOW").firstNotNullOfOrNull { root.findAccessibilityNodeInfosByText(it).firstOrNull() }
-            ?: return
-        if (click(node)) allowUntil = 0L
     }
 
     private fun click(node: AccessibilityNodeInfo): Boolean {
@@ -117,9 +102,4 @@ class FolderPickerBar(private val service: AccessibilityService) {
         bar = null
         runCatching { wm.removeView(b) }
     }
-}
-
-private val pickerHandler = android.os.Handler(android.os.Looper.getMainLooper())
-private fun AccessibilityService.mainLooperPost(delayMs: Long, block: () -> Unit) {
-    pickerHandler.postDelayed({ runCatching(block) }, delayMs)
 }

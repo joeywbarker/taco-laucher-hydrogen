@@ -328,6 +328,7 @@ object RetroArchPlacement {
                 }
             }
             choice("pauseMenu", "menu_pause_libretro")
+            if (st.raAchievements) append("cheevos_enable = \"true\"\n")
             append("#include \"").append(mainConfig).append("\"\n")
         }
         for (folder in folders) {

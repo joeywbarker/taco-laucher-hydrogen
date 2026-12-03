@@ -74,6 +74,7 @@ fun GoldHome(
     onOpenApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onPickFolder: () -> Unit,
+    onSearch: () -> Unit = {},
 ) {
     var selectedId by remember { mutableStateOf(focusedId ?: systems.firstOrNull()?.first?.id) }
     val selected = systems.firstOrNull { it.first.id == selectedId } ?: systems.firstOrNull()
@@ -141,6 +142,7 @@ fun GoldHome(
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             if (lastPlayed != null) BottomButton("▶", "QUICK START", onLastPlayed)
+            BottomButton("⌕", "SEARCH", onSearch)
             BottomButton("☆", "FAVORITES", onOpenFavorites)
             BottomButton("◷", "RECENT", onOpenRecent)
             BottomButton("⚄", "RANDOM", onRandom)

@@ -106,7 +106,8 @@ fun ConsoleBackground(accent: Color, modifier: Modifier = Modifier, content: @Co
     val glow by animateColorAsState(accent, tween(600), label = "accent")
     val choice = com.pockettaco.salsa.Custom.background
     val picture = if (choice < 0) com.pockettaco.salsa.Custom.backgroundImage() else null
-    val backdrop = com.pockettaco.salsa.BACKDROPS.getOrElse(choice) { com.pockettaco.salsa.BACKDROPS[0] }
+    val rawBackdrop = com.pockettaco.salsa.BACKDROPS.getOrElse(choice) { com.pockettaco.salsa.BACKDROPS[0] }
+    val backdrop = if (rawBackdrop.pro && !com.pockettaco.salsa.ProBilling.isPro) com.pockettaco.salsa.BACKDROPS[0] else rawBackdrop
     Box(modifier) {
         // Black & Gold: plain near-black everywhere, no colour glow.
         if (goldLook) Box(Modifier.matchParentSize().background(Gold.Bg))
@@ -171,6 +172,22 @@ fun StatusBar(context: Context, tacoName: String?, modifier: Modifier = Modifier
     }
     @Composable fun title(t: String) = Text(t, color = Color(0xFFFFD25A), fontSize = 12.sp,
         fontWeight = FontWeight.Black, letterSpacing = 1.5.sp, maxLines = 1, softWrap = false)
+    val proPill = com.pockettaco.salsa.ProBilling.isPro && com.pockettaco.salsa.ProBilling.showBadge
+    @Composable fun proBadgeChip() {
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "PRO",
+            color = Color(0xFF1A1200),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.6.sp,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .background(Color(0xFFFFD25A), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
     val w = view.width.toFloat()
     val centred = hole != null && w > 0 && hole.centerX() in (w * 0.3f).toInt()..(w * 0.7f).toInt()
     if (centred && hole != null) {
@@ -186,6 +203,7 @@ fun StatusBar(context: Context, tacoName: String?, modifier: Modifier = Modifier
             Spacer(Modifier.width(gapW))
             Row(Modifier.weight(1f).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 title("LAUNCHER")
+                if (proPill) proBadgeChip()
                 Spacer(Modifier.weight(1f))
                 clock()
             }
@@ -196,6 +214,7 @@ fun StatusBar(context: Context, tacoName: String?, modifier: Modifier = Modifier
             dot()
             Spacer(Modifier.weight(1f))
             title("🌮 TACO LAUNCHER")
+            if (proPill) proBadgeChip()
             Spacer(Modifier.weight(1f))
             clock()
         }
@@ -259,3 +278,4 @@ fun HintBar(activity: com.pockettaco.salsa.MainActivity, allHints: List<Hint>) {
 val FAVORITES_LOOK = SystemLook("★", Color(0xFFFFD25A), Color(0xFFB8740B))
 val RANDOM_LOOK = SystemLook("🎲", Color(0xFFFF8AD8), Color(0xFF8A1F7A))
 val RECENT_LOOK = SystemLook("🕘", Color(0xFF8CFFB4), Color(0xFF1E7A4A))
+val SEARCH_LOOK = SystemLook("🔍", Color(0xFF66D9FF), Color(0xFF1A5FB4))

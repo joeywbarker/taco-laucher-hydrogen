@@ -97,6 +97,7 @@ fun HomeScreen(
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
     onPlayGame: (Game) -> Unit = {},
+    onSearch: () -> Unit = {},
 ) {
     val view = Custom.homeView
     val systems = arrange(library.entries.map { it.key to it.value })
@@ -182,6 +183,7 @@ fun HomeScreen(
                     onOpenSettings = onOpenSettings,
                     onPickFolder = onPickFolder,
                     onPlayGame = onPlayGame,
+                    onSearch = onSearch,
                 )
             }
             is Panel.Menu -> SystemMenu(
@@ -219,6 +221,8 @@ fun HomeScreen(
                         "gen" -> Custom.order = sortByGeneration(systems.map { it.first.id })
                         "reset" -> Custom.order = emptyList()
                         "unhide" -> Custom.hidden = emptySet()
+                        "search" -> onSearch()
+                        "rescan" -> onRescan()
                     }
                 },
             )
@@ -276,6 +280,7 @@ private fun SystemsView(
     onOpenSettings: () -> Unit,
     onPickFolder: () -> Unit,
     onPlayGame: (Game) -> Unit = {},
+    onSearch: () -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     val focusIndex = systems.indexOfFirst { it.first.id == focusedId }.coerceAtLeast(0)
@@ -308,7 +313,7 @@ private fun SystemsView(
 
     if (view == HomeView.GOLD) {
         GoldHome(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
-            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder)
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
         return
     }
 
@@ -341,6 +346,11 @@ private fun SystemsView(
                     onClick = { onOpenSystem(system) })
             }
             if (systems.isNotEmpty()) {
+                item("search") {
+                    GameCard("Search all games", "Find any title across all systems", SEARCH_LOOK, tile = "🔍",
+                        onFocused = { onFocused(null, "🔍 Search games", "Find any title across all systems") },
+                        onClick = onSearch)
+                }
                 item("favorites") {
                     GameCard("Favorites", "$favoriteCount games from every system", FAVORITES_LOOK, tile = "★",
                         onFocused = { onFocused(null, "★ Favorites", "$favoriteCount games from every system") },
@@ -377,7 +387,7 @@ private fun SystemsView(
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             ShortcutStrip(systems.isNotEmpty(), lastPlayed, recentCount, favoriteCount, emulatorCount, stripFocused,
-                onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onOpenApps, onOpenSettings, spotPair)
+                onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, spotPair)
             if (systems.isNotEmpty()) Carousel(systems, focusIndex, first, onFocusedOuter, onOpenSystem, onMenu,
                 quickGame = if (stripSpot == "quick") lastPlayed else null, onQuickGame = onLastPlayed,
                 showcase = stripSpot != null && !(stripSpot == "quick" && lastPlayed != null),
@@ -392,7 +402,7 @@ private fun SystemsView(
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
     // Shortcuts get their own strip of small icons along the top; the systems fill the grid below.
     ShortcutStrip(systems.isNotEmpty(), lastPlayed, recentCount, favoriteCount, emulatorCount, onFocused,
-        onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onOpenApps, onOpenSettings, spotPair)
+        onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, spotPair)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
     // Everything fits on one screen where it can: with more systems than the chosen
     // columns x rows there are more rows (and, if icons would get too tiny, more columns),
@@ -567,12 +577,12 @@ private fun ShortcutStrip(
     hasSystems: Boolean, lastPlayed: Game?, recentCount: Int, favoriteCount: Int, emulatorCount: Int,
     onFocused: (id: String?, title: String, subtitle: String) -> Unit,
     onLastPlayed: () -> Unit, onOpenRecent: () -> Unit, onOpenFavorites: () -> Unit, onRandom: () -> Unit,
-    onOpenApps: () -> Unit, onOpenSettings: () -> Unit,
+    onSearch: () -> Unit, onOpenApps: () -> Unit, onOpenSettings: () -> Unit,
     spotFocus: Pair<String?, FocusRequester>? = null,
 ) {
     fun fr(key: String) = spotFocus?.takeIf { it.first == key }?.second
     // All shortcuts share the width evenly (no sideways scrolling); names shrink to fit.
-    val items = 2 + (if (hasSystems) 3 else 0) + (if (lastPlayed != null) 1 else 0)
+    val items = 2 + (if (hasSystems) 4 else 0) + (if (lastPlayed != null) 1 else 0)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val w = maxWidth / items
         val badge = maxOf(recentCount, favoriteCount, emulatorCount).toString()
@@ -596,6 +606,9 @@ private fun ShortcutStrip(
                 onFocused = { onFocused(null, "🕘 Recently played", "Your last $recentCount different games") },
                 onClick = onOpenRecent)
             if (hasSystems) {
+                Bubble(SEARCH_LOOK, "Search", focusRequester = fr("search"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                    onFocused = { onFocused(null, "🔍 Search games", "Find any game across all systems") },
+                    onClick = onSearch)
                 Bubble(FAVORITES_LOOK, "Favorites", focusRequester = fr("favorites"), badge = "$favoriteCount", size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                     onFocused = { onFocused(null, "★ Favorites", "$favoriteCount games from every system") },
                     onClick = onOpenFavorites)
@@ -654,6 +667,8 @@ private fun SystemMenu(activity: MainActivity, system: GameSystem?, gameCount: I
             if (here) add(Triple("nostart", "Stop always starting here", "Opens where you left off, as usual"))
         }
         add(Triple("view", "Switch view", "Now: ${Custom.homeView.label}" + if (Custom.viewLocked) " (locked, Select won't change it)" else " (or press Select)"))
+        add(Triple("search", "Search all games", "Find any title across your library"))
+        add(Triple("rescan", "Rescan games folder", "Check for newly added games"))
         add(Triple("az", "Sort A to Z", null))
         add(Triple("maker", "Sort by maker", "Nintendo, Sega, Sony, Atari..."))
         add(Triple("gen", "Sort by generation", "Oldest consoles first, newest last"))
@@ -887,8 +902,9 @@ private fun ColumnScope.Carousel(
     val n = systems.size
     var index by remember { mutableIntStateOf(startIndex.coerceIn(0, n - 1)) }
     var direction by remember { mutableIntStateOf(1) }
+    val carouselView = androidx.compose.ui.platform.LocalView.current
     if (index >= n) index = 0
-    fun go(step: Int) { direction = step; index = ((index + step) % n + n) % n }
+    fun go(step: Int) { Feedback.tick(carouselView); direction = step; index = ((index + step) % n + n) % n }
     val (system, games) = systems[index]
     val name = systemName(system)
     LaunchedEffect(system.id, games.size) { onFocused(system.id, name, "${games.size} games") }

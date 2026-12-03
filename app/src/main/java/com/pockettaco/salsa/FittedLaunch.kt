@@ -181,6 +181,4 @@ private fun closeLeftoverEmulator(activity: MainActivity, intent: Intent) {
     val am = activity.getSystemService(android.app.ActivityManager::class.java) ?: return
     // Android doesn't tell us whether another app is running, so always ask; it's a no-op if not.
     runCatching { am.killBackgroundProcesses(pkg) }
-    // Give Android a moment to finish closing it before the new game window opens.
-    Thread.sleep(400)
 }
