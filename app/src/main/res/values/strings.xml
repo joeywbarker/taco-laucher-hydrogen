@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Taco Launcher</string>
+    <string name="mapper_name">Taco Launcher buttons</string>
+    <string name="mapper_description">Lets Pocket Taco buttons and combos (like Start + Select) do things anywhere, even inside emulators: go home, go back, open Taco Launcher, take a screenshot and more. It listens only to controller buttons. The only screen it looks at is Android\'s folder picker, to press its \"Use this folder\" and \"Allow\" buttons for you above the Taco. It never stores or sends anything.</string>
+</resources>

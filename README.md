@@ -1,11 +1,115 @@
-<div align="center">
+# 🌮 Taco Launcher
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A home screen app for Android phones, made for the **GameSir Pocket Taco** clip-on controller.
 
-  <h1>Built with AI Studio</h2>
+Clip your phone into the Pocket Taco and Taco Launcher switches straight into a console-style
+game menu. Everything fits in the part of the screen the Taco leaves visible, and you can
+pick and play games using only the controller. Take the Taco off and you get an ordinary home
+screen with all your apps.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+> **Beta:** so far only tested on a Samsung Galaxy S26 Ultra. Tried it on another phone?
+> [Tell us how it went](../../issues/new/choose), even if everything worked.
+>
+> **Unofficial:** not affiliated with or endorsed by GameSir. See [Not affiliated](#not-affiliated).
+>
+> **No games are included.** Taco Launcher only shows and opens game files you already own.
+> You also need an emulator app. **RetroArch** is recommended and gets the most built-in setup.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Features
 
-</div>
+- **Taco mode turns on by itself** when the Pocket Taco connects, and can open the launcher for you.
+- **Works on any phone size.** A first-run setup with a live preview asks how much of the screen
+  the Taco covers. Menus, game windows and game pictures all fit above it.
+- **Fully controller-driven.** Use the D-pad to move, A to pick and B to go back. You can teach
+  it your buttons and map hotkeys like Exit game or Screenshot.
+- **All your other apps too.** The **Apps** tile lists every app on your phone (browser, music,
+  anything). With the Taco on, each opens in a window above the Taco Line, so you never have to take the Taco off.
+  Samsung phones do this out of the box. Most other phones need one switch turned on once
+  (Developer options → "Enable freeform windows"); the setup check spots this and takes you there.
+- **Your games, sorted by console.** Pick your games folder once and it sorts GBA, GBC, GB,
+  NES, SNES, Genesis, arcade and more.
+- **RetroArch set up for you each launch, with no RetroArch settings to change:**
+  - the game picture sits above the Taco (including a "Tall" mode for upright arcade games);
+  - Select + Start opens the menu;
+  - Select + R1 and Select + L1 save and load your spot;
+  - one game runs at a time, with a "Still playing?" prompt.
+- **Per-system and per-game choices:** emulator, RetroArch core, screen layout and how names show.
+- **Settings for everything:** each option is explained and says when it takes effect.
+- **Backup & restore** for all your settings in one file.
+
+## What you need
+
+- An Android phone running Android 10 or newer.
+- A GameSir Pocket Taco in **Android mode** (hold **M + A** for 2 seconds). Other controllers
+  work too if you turn on "Treat any controller like a Pocket Taco" in Settings.
+- An emulator app. RetroArch is recommended, and you'll need to download the cores you want
+  inside it (for example mGBA for Game Boy Advance).
+- Your own game files.
+
+## Install
+
+1. On your phone, open the [latest release](../../releases/latest) and download the
+   `.apk` file under *Assets*. Its name includes the version, for example `TacoLauncher-v1.0.230.apk`.
+2. Open it. If Android asks, allow installing apps from your browser or files app.
+   If Google Play Protect says it doesn't recognise the app, tap **More details → Install anyway**.
+   That's normal for apps that aren't from the Play Store.
+3. Press Home, choose **Taco Launcher** and tap **Always**.
+4. Follow the short first-time setup (below).
+
+**Updating:** download the newer `.apk` and open it. It installs over the old one and keeps all your settings.
+
+## First-time setup
+
+The setup runs the first time you open Taco Launcher, and you can run it again any time from
+Settings (**Run the setup again**). You can do all of it with the controller, with the Taco attached.
+
+1. **Press A.** Taco Launcher learns which button is A on your controller.
+2. **Set the Taco Line.** Drag the line to the top edge of the controller. Everything (menus, game
+   windows and the game picture) stays above that line, so this is what makes it fit your phone.
+3. **Check the game picture.** A live preview shows where games will appear.
+4. **Pick your games folder.** One tap opens Android's folder picker, and Taco Launcher sorts
+   everything inside by console. It adds its own **Use this folder** button above the Taco, so you
+   never need to take the controller off.
+5. **RetroArch and cores.** Taco Launcher tells you in plain words if RetroArch is missing, and lets
+   you test each console with one of your games. If a core is missing, you get the exact steps to fix it.
+6. **Setup check.** A final list spots anything else missing (home app, permissions, button helper)
+   and fixes each in one tap.
+
+To switch back to your phone's own home screen, go to Settings → Apps → Default apps → Home app.
+
+**Hotkeys:** RetroArch's (Select + Start menu, Select + R1 / L1 save and load) work straight away.
+Hotkeys in other emulators, such as Exit game or Screenshot, and your own button mappings need Taco
+Launcher's optional button helper: Settings → Accessibility → Installed apps → Taco Launcher. The app
+points you there when needed. If Android says the setting is restricted, open Settings → Apps →
+Taco Launcher → ⋮ → **Allow restricted settings**, then try again.
+
+## Building it yourself
+
+Every push to `main` is built by GitHub Actions (see `.github/workflows`), and the APK is
+attached to a release. To build locally, open the project in Android Studio, or run
+`gradle :app:assembleDebug` with JDK 17.
+
+| File | What it does |
+|---|---|
+| `ControllerWatcher.kt` | Notices the Taco connecting (it shows up as "Gamesir -Pocket 1"). |
+| `ui/LauncherRoot.kt` | Chooses the normal or Taco layout and splits the screen. |
+| `ui/FirstRunSetup.kt` | The first-run setup with the live preview. |
+| `ui/GameBrowser.kt` | The controller menus: systems, games, emulators. |
+| `RomLibrary.kt` | Finds your games and sorts them by console. |
+| `Emulators.kt` | Known emulator apps and how to hand each one a game. |
+| `RetroArchPlacement.kt` | The per-launch RetroArch settings (picture position, hotkeys). |
+| `ButtonMapperService.kt` | Hotkeys that work while a game is open. |
+| `Settings.kt` / `ui/SettingsScreen.kt` | Your saved choices and the Settings screen. |
+| `Backup.kt` | Backup & restore. |
+
+## Console art
+
+The console and controller pictures shown on the home screen are Creative Commons artwork, released by their artist for RetroArch, and are used under that license. They are not changed apart from being resized and converted to WebP.
+
+## Not affiliated
+
+Taco Launcher is an independent, fan-made app. It is not affiliated with, endorsed by, or sponsored by GameSir, the makers of the Pocket Taco, RetroArch / Libretro, or any other company. All product names and trademarks belong to their respective owners and are used only to describe compatibility.
+
+## License
+
+[MIT](LICENSE)

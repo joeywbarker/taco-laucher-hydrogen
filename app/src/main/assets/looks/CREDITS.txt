@@ -1,0 +1,19 @@
+Handheld screen looks used by Taco Launcher (copied to "taco-looks" in your games folder).
+
+From libretro's slang-shaders (https://github.com/libretro/slang-shaders), unchanged:
+- shaders/gb-pass0..4.slang, gb-pass-5.slang: Game Boy console-border shaders,
+  Copyright (C) 2013 Harlequin, GNU GPL v3 or later (see the file headers).
+- shaders/lcd-grid.slang: LCD grid by cgwg, GPL.
+- shaders/gbc-color.slang, gba-color.slang: Pokefan531 / hunterk, public domain.
+- shaders/feedback.slang: motion blur feedback, libretro.
+- images/*-border-square-4x.png (dmg, color, gba, gg, ngpc, pocket), dmg-palette.png,
+  dmg-background.png: libretro console-border resources.
+
+Made for Taco Launcher (public domain):
+- shaders/taco-screen.slang
+- images/lynx-, ws-, wsc-border-square-4x.png
+
+Old TV looks (home consoles), unchanged from libretro's slang-shaders and glsl-shaders:
+- shaders/ntsc-pass1.slang, ntsc-pass2.slang and glsl/ntsc-pass1.glsl, ntsc-pass2.glsl:
+  NTSC-adaptive (RF / composite / S-video signal) by Themaister and hunterk, GPL.
+- shaders/crt-geom.slang and glsl/crt-geom.glsl: CRT-Geom by cgwg, Themaister and DOLLS, GPL.
