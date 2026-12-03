@@ -7,7 +7,7 @@ and you get a normal home screen.
 
 > **Beta:** so far this has only been tested on a **Samsung Galaxy S26 Ultra**. It should work on any
 > phone with Android 10 or newer, but it may need adjusting on yours. Please
-> [tell us how it went](https://github.com/joeywbarker/taco-launcher/issues/new/choose), even if it all worked.
+> [tell us how it went](https://github.com/joeywbarker/taco-laucher-hydrogen/issues/new/choose), even if it all worked.
 
 ## Install
 
@@ -56,7 +56,7 @@ To go back to your old home screen: Settings → Apps → Default apps → Home 
 
 ## Found a problem?
 
-[Report it here](https://github.com/joeywbarker/taco-launcher/issues/new/choose). Your phone model helps the most.
+[Report it here](https://github.com/joeywbarker/taco-laucher-hydrogen/issues/new/choose). Your phone model helps the most.
 
 ---
 
