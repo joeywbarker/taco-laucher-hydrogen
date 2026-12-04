@@ -141,8 +141,9 @@ private fun Cover(game: Game, modifier: Modifier, letterColor: Color) {
 }
 
 @Composable
-private fun ConsolePic(id: String, size: Dp, fallback: Color) {
-    val icon = Custom.icon(id)
+private fun ConsolePic(id: String, size: Dp, fallback: Color, logo: Boolean = false) {
+    // Small spots (tickets, comic buttons) use the console's logo when there is one.
+    val icon = if (logo) Custom.smallIcon(id) else Custom.icon(id)
     if (icon != null) Image(icon, null, contentScale = ContentScale.Fit, modifier = Modifier.size(size))
     else Text(lookFor(id).short, color = fallback, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Black, maxLines = 1)
 }
@@ -356,7 +357,7 @@ fun StoreHome(a: HomeActions) {
                 ) { f ->
                     Ticket(Store.tickets[i % Store.tickets.size], f || isSel) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(78.dp)) {
-                            ConsolePic(system.id, 30.dp, Store.Ink)
+                            ConsolePic(system.id, 30.dp, Store.Ink, logo = true)
                             Text(systemName(system).uppercase(), style = punchText(Color.White, 9.sp, Store.Ink, italic = false),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         }
@@ -603,7 +604,7 @@ private fun ComicPill(color: Color, lit: Boolean, idOrIcon: String, name: String
         .border(if (lit) 3.dp else 2.dp, if (lit) Color.White else Comic.Ink, shape).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (idOrIcon == "+") Text("+", style = punchText(Color.White, 22.sp, Comic.Ink, false))
-        else ConsolePic(idOrIcon, 30.dp, Color.White)
+        else ConsolePic(idOrIcon, 30.dp, Color.White, logo = true)
         Spacer(Modifier.width(6.dp))
         Text(name, style = punchText(Color.White, 11.sp, Comic.Ink, false), maxLines = 2, lineHeight = 12.sp, overflow = TextOverflow.Ellipsis)
     }
