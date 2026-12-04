@@ -196,6 +196,32 @@ object Custom {
         return carouselKeys(id).firstNotNullOfOrNull { picImage(id, it) }
     }
 
+    /** Show each console's logo (assets/logos/<id>.webp) on the small icons instead of its first picture. */
+    var smallLogos: Boolean
+        get() { read(); return p().getBoolean("smallLogos", true) }
+        set(v) { p().edit().putBoolean("smallLogos", v).apply(); changed() }
+
+    private val logoImages = HashMap<String, ImageBitmap?>()
+
+    /** The console's logo, white on a clear square (null if there isn't one). */
+    fun logo(id: String): ImageBitmap? = synchronized(logoImages) {
+        logoImages.getOrPut(id) {
+            runCatching {
+                assets?.open("logos/$id.webp")?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * The picture for the small icons (Small view, list, side bar): the console's logo when that's on,
+     * unless you put one of your own pictures first, which always wins. Otherwise the usual [icon].
+     */
+    fun smallIcon(id: String): ImageBitmap? {
+        read()
+        if (smallLogos && carouselKeys(id).firstOrNull()?.startsWith("u:") != true) logo(id)?.let { return it }
+        return icon(id)
+    }
+
     // ---- Console pictures -------------------------------------------------------------------
     // Each console has the pictures that come with the app (assets/consoles/<id>/*.webp, used
     // under their Creative Commons license, credit in About) plus up to [MAX_OWN_PICTURES] of

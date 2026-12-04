@@ -109,6 +109,7 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Icon grid", "How many console icons fit across and down in the Big and Small views.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Background", "A built-in colour or your own picture behind Taco Launcher's menus.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Console pictures", "Pictures, their order, and the slideshow for each console on the home screen.", "app", "Home Screen & Consoles"),
+    SettingsSearchEntry("Console logos on small icons", "Shows each console's logo on the small icons instead of its picture.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Show hidden consoles / Reset the home screen look", "Brings back hidden consoles, or puts the home screen back to how it started.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Show box art", "Shows each game's cover picture in your game lists.", "app", "Game Lists & Box Art"),
     SettingsSearchEntry("Download all box art again (clears saved pictures)", "Clears saved cover pictures so they download fresh.", "app", "Game Lists & Box Art"),
@@ -358,6 +359,10 @@ fun SettingsScreen(
                         "Slideshow off · customize pictures & order"
                     }
                     GameCard("Console pictures", picSummary, SETTINGS_LOOK, tile = "🖼", subtitleLines = 2) { page = "pictures" }
+                    SettingSwitch("Console logos on small icons",
+                        "Shows each console's logo on the small icons (Small view, list and side bar). " +
+                            "The big pictures still show the console. Your own pictures always win.",
+                        com.pockettaco.salsa.Custom.smallLogos) { com.pockettaco.salsa.Custom.smallLogos = it }
                 }
                 SettingsGroup("Game Lists & Box Art") {
                     BoxArtSection(activity)
