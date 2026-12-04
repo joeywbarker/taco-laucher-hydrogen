@@ -340,7 +340,7 @@ private fun SystemsView(
                 val name = systemName(system)
                 GameCard(name, "${games.size} games", lookFor(system.id), tile = lookFor(system.id).short,
                     focusRequester = if (i == focusIndex) first else null,
-                    image = Custom.icon(system.id),
+                    image = Custom.smallIcon(system.id),
                     onFocused = { onFocused(system.id, name, "${games.size} games") },
                     onLongClick = { onMenu(system.id) },
                     onClick = { onOpenSystem(system) })
@@ -504,7 +504,7 @@ private fun SystemsView(
                     Bubble(lookFor(system.id), name, badge = if (fit.badges) "${games.size}" else null, size = size, labelWidth = labelW,
                         labelSize = labelSize, vPad = vPad, showLabel = fit.labels,
                         focusRequester = if (i == focusIndex) first else null,
-                        image = Custom.icon(system.id),
+                        image = Custom.smallIcon(system.id),
                         onFocused = { onFocused(system.id, name, "${games.size} games") },
                         // Holding is handled by the drag above (hold = menu, hold and move = drag).
                         onClick = { onOpenSystem(system) })
@@ -702,7 +702,7 @@ private fun MovePanel(id: String, systems: List<Pair<GameSystem, List<Game>>>, o
         item("done") { GameCard("Done", null, SETTINGS_LOOK, tile = "✓", onClick = onDone) }
         items(systems, key = { it.first.id }) { (system, _) ->
             GameCard(systemName(system), if (system.id == id) "Moving this one" else "Tap to put it here",
-                lookFor(system.id), tile = lookFor(system.id).short, image = Custom.icon(system.id),
+                lookFor(system.id), tile = lookFor(system.id).short, image = Custom.smallIcon(system.id),
                 highlight = system.id == id) { if (system.id != id) placeSystem(id, system.id, ids) }
         }
     }

@@ -1,0 +1,42 @@
+Console logos shown on the small icons (Small view, list and side bar).
+All are marked public domain on Wikimedia Commons (too simple for copyright). They are
+trademarks of their owners and are only used to show which console is which.
+Most are recoloured white; we cropped and resized them all.
+
+- 3ds.webp: https://commons.wikimedia.org/wiki/File:Nintendo_3DS_logo.svg
+- atari2600.webp: https://commons.wikimedia.org/wiki/File:Logo_Atari_2600.svg
+- atari5200.webp: https://commons.wikimedia.org/wiki/File:Atari_5200_logo.svg
+- atari7800.webp: https://commons.wikimedia.org/wiki/File:Atari_7800_logo.svg
+- c64.webp: https://commons.wikimedia.org/wiki/File:Commodore_64_logo-5.svg
+- colecovision.webp: https://commons.wikimedia.org/wiki/File:COLECO_VISION_LOGO.svg
+- dreamcast.webp: https://commons.wikimedia.org/wiki/File:Dreamcast_logo.svg
+- fds.webp: https://commons.wikimedia.org/wiki/File:Family_Computer_Disk_System_logo.svg
+- gb.webp: https://commons.wikimedia.org/wiki/File:Nintendo_Game_Boy_Logo.svg
+- gba.webp: https://commons.wikimedia.org/wiki/File:Game_Boy_Advance_logo.svg
+- gbc.webp: https://commons.wikimedia.org/wiki/File:Game_Boy_Color_logo.svg
+- gc.webp: https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_Official_Logo.svg
+- genesis.webp: https://commons.wikimedia.org/wiki/File:Sega_genesis_logo.svg
+- gg.webp: https://commons.wikimedia.org/wiki/File:Game_gear_us-jp_logo.svg
+- intellivision.webp: https://commons.wikimedia.org/wiki/File:Intellivision-logo.svg
+- jaguar.webp: https://commons.wikimedia.org/wiki/File:Atari_Jaguar_logo.svg
+- lynx.webp: https://commons.wikimedia.org/wiki/File:Atari_Lynx_logo.svg
+- nds.webp: https://commons.wikimedia.org/wiki/File:Nintendo_DS_Logo.svg
+- neogeo.webp: https://commons.wikimedia.org/wiki/File:Neo_Geo_logo.svg
+- nes.webp: https://commons.wikimedia.org/wiki/File:NES_logo.svg
+- ngp.webp: https://commons.wikimedia.org/wiki/File:Neo_Geo_Pocket_Color_logo.svg
+- pce.webp: https://commons.wikimedia.org/wiki/File:PC_engine_logo_red.svg
+- pokemini.webp: https://commons.wikimedia.org/wiki/File:Pokemon_mini_logo.svg
+- psx.webp: https://commons.wikimedia.org/wiki/File:PlayStation_logo_and_wordmark.svg
+- ps2.webp: https://commons.wikimedia.org/wiki/File:PlayStation_2_logo.svg
+- ps3.webp: https://commons.wikimedia.org/wiki/File:PlayStation_3_Logo.svg
+- psp.webp: https://commons.wikimedia.org/wiki/File:PSP_Logo.svg
+- vita.webp: https://commons.wikimedia.org/wiki/File:PlayStation_Vita_logo.svg
+- saturn.webp: https://commons.wikimedia.org/wiki/File:Sega_Saturn_USA_logo.svg
+- sms.webp: https://commons.wikimedia.org/wiki/File:Master_System_Logo.svg
+- snes.webp: https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg
+- switch.webp: https://commons.wikimedia.org/wiki/File:Nintendo_Switch_logo.svg
+- switch2.webp: https://commons.wikimedia.org/wiki/File:Nintendo_Switch_2_logo.svg
+- virtualboy.webp: https://commons.wikimedia.org/wiki/File:Virtualboy_logo.svg
+- wsc.webp: https://commons.wikimedia.org/wiki/File:WonderSwan_logo.svg
+- x360.webp: https://commons.wikimedia.org/wiki/File:Xbox_360_logo.svg
+- xbox.webp: https://commons.wikimedia.org/wiki/File:Xbox_logo_(2010).svg

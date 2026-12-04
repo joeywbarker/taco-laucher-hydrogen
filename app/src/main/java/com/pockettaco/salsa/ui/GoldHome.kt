@@ -193,7 +193,7 @@ private fun SidebarSystem(
     onFocus: () -> Unit, onLongClick: () -> Unit, onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val icon = Custom.icon(id)
+    val icon = Custom.smallIcon(id)
     val lit = focused || selected
     Column(
         modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp))
