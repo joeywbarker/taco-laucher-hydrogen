@@ -173,6 +173,7 @@ class ButtonMapperService : AccessibilityService() {
         if (pkg == "com.android.systemui" || "inputmethod" in pkg || "honeyboard" in pkg) return
         val before = foreground
         foreground = pkg
+        ButtonMapperState.frontApp = pkg
         pickerBar.onWindowChanged(pkg)
         // Taco Launcher usually isn't the phone's home app, so when a game closes (Close Content,
         // a crash, or Home) Android shows the phone's own home screen. Come straight back to

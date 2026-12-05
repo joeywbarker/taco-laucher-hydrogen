@@ -56,15 +56,18 @@ class ControllerWatcher(context: Context, private val settings: Settings) :
         _connected.value = match != null || settings.forceTacoMode
     }
 
-    private fun isTaco(device: InputDevice): Boolean {
-        if (device.isVirtual) return false
-        // In G-Touch mode the Taco can show up as a keyboard or touch device
-        // rather than a gamepad, so match the name first, whatever kind it is.
-        val name = device.name.lowercase()
-        if ("pocket" in name || "gamesir" in name) return true
-        if (!settings.anyGamepadCounts) return false
-        val s = device.sources
-        return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
-            s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
-    }
+    private fun isTaco(device: InputDevice): Boolean = isTacoDevice(device, settings)
+}
+
+/** True if this input device is the Pocket Taco (or any gamepad, when the user allows it). */
+fun isTacoDevice(device: InputDevice, settings: Settings): Boolean {
+    if (device.isVirtual) return false
+    // In G-Touch mode the Taco can show up as a keyboard or touch device
+    // rather than a gamepad, so match the name first, whatever kind it is.
+    val name = device.name.lowercase()
+    if ("pocket" in name || "gamesir" in name) return true
+    if (!settings.anyGamepadCounts) return false
+    val s = device.sources
+    return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+        s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
 }

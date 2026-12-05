@@ -44,7 +44,12 @@ class MainActivity : ComponentActivity() {
     var onShoulder: ((Int) -> Unit)? = null
 
     private val screenOff = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: android.content.Intent) = PlayTime.stop(c)
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            PlayTime.stop(c)
+            // The game closes with the screen, so don't treat it as still open later: that
+            // stopped Taco Launcher from opening when the Taco was clipped on next time.
+            ButtonMapperState.gameOpen = false
+        }
     }
 
     // ---- Taco mode or full screen ----
@@ -112,6 +117,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { if (tiltOn) tilt.disable() }
         runCatching { unregisterReceiver(screenOff) }
+        ButtonMapperState.launcherInFront = false
         ProBilling.end()
         PlayUpdater.end()
         super.onDestroy()
@@ -198,6 +204,7 @@ class MainActivity : ComponentActivity() {
         // Decide on the intro before the first frame, so the menus never flash first.
         com.pockettaco.salsa.ui.SplashState.playIfJustAttached()
         watcher.start()
+        AutoOpen.clearNote(this)
         started = true
         updateScreenMode()
     }
