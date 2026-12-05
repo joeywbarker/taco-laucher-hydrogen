@@ -110,6 +110,8 @@ object ButtonMapperState {
     @Volatile var raGameIgnoresSelect = false
     /** The app the last game was started in. */
     @Volatile var gamePkg: String? = null
+    /** The app in front right now, as the button helper last saw it (null if the helper is off). */
+    @Volatile var frontApp: String? = null
 }
 
 /** Asks the open menu screen to put focus back on its first (or last used) item. */
