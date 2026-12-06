@@ -104,6 +104,8 @@ fun GameBrowser(
 
     // Play a game with its system's emulator; ask about RetroArch setup first if needed.
     var askSetup by remember { mutableStateOf<Game?>(null) }
+    // A game's menu opened from the home screen (Start, or press and hold).
+    var homeMenuFor by remember { mutableStateOf<Game?>(null) }
     val play: (Game) -> Unit = { game ->
         val emu = emulatorForGame(activity, game, emulators)
         if (emu != null && isRetroArch(emu) && !activity.settings.retroArchPadReady) {
@@ -147,7 +149,8 @@ fun GameBrowser(
 
     ConsoleBackground(accent, Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            StatusBar(activity, tacoName)
+            // The new Black & Gold home has no top strip: every bit of room above the Taco goes to games.
+            if (!(screen == Screen.Home && Custom.homeView == HomeView.GOLD)) StatusBar(activity, tacoName)
             if (scan.scanning) {
                 Text("Looking for games… ${scan.count} found", color = TextDim, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 20.dp))
@@ -182,7 +185,11 @@ fun GameBrowser(
                 label = "screen",
             ) { s ->
                 when (s) {
-                    Screen.Home -> HomeScreen(
+                    Screen.Home -> if (homeMenuFor != null) {
+                        val g = homeMenuFor!!
+                        GameMenu(activity, g, onPlay = { homeMenuFor = null; play(g) },
+                            onHiddenChanged = { hiddenTick++ }) { homeMenuFor = null }
+                    } else HomeScreen(
                         activity, library, emulators.size, scan, lastSystem,
                         onFocusSystem = { id ->
                             accent = lookFor(id).bottom
@@ -207,6 +214,7 @@ fun GameBrowser(
                         onRescan = onRescan,
                         onPlayGame = { play(it) },
                         onSearch = { screen = Screen.Search() },
+                        onGameMenu = { homeMenuFor = it },
                     )
                     is Screen.Games -> GamesList(activity, s.system, library[s.system].orEmpty(), emulators,
                         favoritesOnly = s.favorites, recentOnly = s.recent, onPlay = play, onRandom = playRandom,
