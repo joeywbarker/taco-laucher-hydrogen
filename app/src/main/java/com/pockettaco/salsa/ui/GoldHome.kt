@@ -37,6 +37,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import com.pockettaco.salsa.*
 
 /** One theme's colours (and heading font) for the side list and the backgrounds behind every layout. */
@@ -88,10 +97,85 @@ object Gold {
 /** True while a theme with its own colours is on (every theme but Classic). The whole app takes its colours then. */
 val goldLook: Boolean get() = Custom.theme != Theme.CLASSIC
 
-/**
- * "Black & Gold": consoles down the left, the selected console's featured game and more games
- * on the right, and the usual shortcuts along the bottom. Minimal and calm, gold on black.
- */
+// ============================================================================================
+// Black & Gold home screen (Dec 2026 redesign, from the approved browser mock-up).
+//  - Left: Quick Start, then every console (its photo, name and game count). Wraps around.
+//  - Right: the console's logo, a Last Played card, two rows of buttons (All games, Never played,
+//    Random / Recent, Favorites, Stats) and a game list with "more" arrows instead of cut-off rows.
+//  - Bottom: icon bar (Search, Apps, Quick settings, Themes, Settings); the name pops up above the
+//    selected one. Quick settings and Themes open see-through panels so changes show live.
+// The cursor is drawn by this screen itself (one focus target), so the D-pad always goes exactly
+// where the mock-up says. Touch: tap to select, tap again to open, drag to scroll, hold for menu.
+// ============================================================================================
+
+private enum class Zone { SIDE, CARD, CHIPS, LIST, BAR, PANEL }
+
+private enum class Filter(val label: String, val icon: String) {
+    ALL("All games", "☰"), NEVER("Never played", "☆"), RANDOM("Random", "⚄"),
+    RECENT("Recent", "◷"), FAV("Favorites", "★"), STATS("Stats", "▥"),
+}
+private val CHIP_ROWS = listOf(listOf(Filter.ALL, Filter.NEVER, Filter.RANDOM), listOf(Filter.RECENT, Filter.FAV, Filter.STATS))
+private val CHIPS = CHIP_ROWS.flatten()
+
+private sealed interface Entry {
+    data class G(val game: Game, val showTime: Boolean) : Entry
+    data class Stat(val label: String, val value: String) : Entry
+}
+
+/** Where you were, kept while the app runs (so coming back from a game list lands in the same spot). */
+private object GoldMemory {
+    var started = false
+    var sideId: String? = null
+}
+
+private const val QUICK = "quick"
+
+/** One line in the Quick settings or Themes panel. */
+private class PanelItem(
+    val label: String, val about: String? = null,
+    val options: List<String>? = null, val value: () -> Int = { 0 },
+    val open: (() -> Unit)? = null, val set: (Int) -> Unit = {},
+)
+
+private val GAME_SORTS = listOf("A to Z", "Z to A", "Most played", "Least played")
+private val CURSOR_COLORS = listOf(Color(0xFFFFD25A), Color(0xFFD4AF6A), Color(0xFFFFFFFF))
+
+private fun playedText(secs: Long): String = when {
+    secs <= 0L -> "new"
+    secs < 3600 -> "${(secs / 60).coerceAtLeast(1)} min"
+    else -> "${secs / 3600} h"
+}
+
+/** Tap and press-and-hold, always calling the newest code. */
+@Composable
+private fun Modifier.taps(onTap: () -> Unit, onHold: (() -> Unit)? = null): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val hold by rememberUpdatedState(onHold)
+    return this.pointerInput(Unit) {
+        detectTapGestures(onTap = { tap() }, onLongPress = { hold?.invoke() ?: tap() })
+    }
+}
+
+/** Dragging up and down steps through a list, one item every [step]. */
+@Composable
+private fun Modifier.dragSteps(step: Dp, onStep: (Int) -> Unit): Modifier {
+    val cb by rememberUpdatedState(onStep)
+    val density = LocalDensity.current
+    val px = with(density) { step.toPx() }
+    return this.pointerInput(px) {
+        var acc = 0f
+        detectVerticalDragGestures(onDragStart = { acc = 0f }) { change, dy ->
+            change.consume()
+            acc += dy
+            while (kotlin.math.abs(acc) >= px) {
+                val d = if (acc > 0) 1 else -1
+                acc -= d * px
+                cb(-d)   // dragging down shows what's above
+            }
+        }
+    }
+}
+
 @Composable
 fun GoldHome(
     systems: List<Pair<GameSystem, List<Game>>>,
@@ -110,254 +194,690 @@ fun GoldHome(
     onOpenSettings: () -> Unit,
     onPickFolder: () -> Unit,
     onSearch: () -> Unit = {},
+    onGameMenu: (Game) -> Unit = {},
 ) {
-    var selectedId by remember { mutableStateOf(focusedId ?: systems.firstOrNull()?.first?.id) }
-    val selected = systems.firstOrNull { it.first.id == selectedId } ?: systems.firstOrNull()
-    Column(Modifier.fillMaxSize().background(Gold.Bg)) {
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            // ---- Consoles, down the left ----
-            val listState = rememberLazyListState(
-                initialFirstVisibleItemIndex = systems.indexOfFirst { it.first.id == selectedId }.coerceAtLeast(0))
-            // Up on the first console jumps to the last one, and Down on the last back to the first.
-            val scope = rememberCoroutineScope()
-            var wrapTo by remember { mutableStateOf<String?>(null) }
-            fun wrap(index: Int) {
-                val target = systems.getOrNull(index) ?: return
-                scope.launch { listState.scrollToItem(index); wrapTo = target.first.id }
-            }
-            LazyColumn(
-                Modifier.width(84.dp).fillMaxHeight().background(Gold.Panel),
-                state = listState,
-                contentPadding = PaddingValues(vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (systems.isEmpty()) item {
-                    GoldButton("+", "ADD GAMES", Modifier.focusRequester(first), onClick = onPickFolder)
-                }
-                itemsIndexed(systems, key = { _, s -> s.first.id }) { index, (system, games) ->
-                    val name = systemName(system)
-                    val isSel = system.id == selected?.first?.id
-                    val own = remember { FocusRequester() }
-                    LaunchedEffect(wrapTo) {
-                        if (wrapTo == system.id) { runCatching { own.requestFocus() }; wrapTo = null }
-                    }
-                    SidebarSystem(
-                        system.id, name, isSel,
-                        modifier = (if (system.id == selected?.first?.id) Modifier.focusRequester(first) else Modifier)
-                            .focusRequester(own)
-                            .onPreviewKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when {
-                                    e.key == Key.DirectionUp && index == 0 && systems.size > 1 -> { wrap(systems.lastIndex); true }
-                                    e.key == Key.DirectionDown && index == systems.lastIndex && systems.size > 1 -> { wrap(0); true }
-                                    else -> false
-                                }
-                            },
-                        onFocus = {
-                            selectedId = system.id
-                            onFocused(system.id, name, "${games.size} games")
-                        },
-                        onLongClick = { onMenu(system.id) },
-                        onClick = { onOpenSystem(system) },
-                    )
-                }
-            }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(Gold.Line))
-            // ---- The selected console ----
-            if (selected != null) SystemPane(selected.first, selected.second, onOpenSystem, onPlayGame)
-            else Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Text("Pick your games folder to begin", color = Gold.Dim, fontSize = 14.sp)
-            }
-        }
-        // ---- Shortcuts along the bottom ----
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(18.dp)).background(Gold.Panel)
-                .border(1.dp, Gold.Line, RoundedCornerShape(18.dp)).padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            if (lastPlayed != null) BottomButton("▶", "QUICK START", onLastPlayed)
-            BottomButton("⌕", "SEARCH", onSearch)
-            BottomButton("☆", "FAVORITES", onOpenFavorites)
-            BottomButton("◷", "RECENT", onOpenRecent)
-            BottomButton("⚄", "RANDOM", onRandom)
-            BottomButton("▦", "APPS", onOpenApps)
-            BottomButton("⚙", "SETTINGS", onOpenSettings)
-        }
-    }
-}
-
-@Composable
-private fun SidebarSystem(
-    id: String, name: String, selected: Boolean, modifier: Modifier,
-    onFocus: () -> Unit, onLongClick: () -> Unit, onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val icon = Custom.smallIcon(id)
-    val lit = focused || selected
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (lit) Gold.Lit else Color.Transparent)
-            .border(1.dp, if (focused) Gold.Main else if (selected) Gold.Line else Color.Transparent, RoundedCornerShape(12.dp))
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
-            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (icon != null) Image(icon, contentDescription = null, contentScale = ContentScale.Fit,
-            modifier = Modifier.size(34.dp))
-        else Text(lookFor(id).short, color = if (lit) Gold.Bright else Gold.Main, fontSize = 16.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        Text(name.uppercase(), color = if (lit) Gold.Bright else Gold.Dim, fontSize = 9.sp,
-            letterSpacing = 0.8.sp, maxLines = 2, lineHeight = 11.sp, overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
-}
-
-@Composable
-private fun RowScope.SystemPane(
-    system: GameSystem, games: List<Game>, onOpenSystem: (GameSystem) -> Unit, onPlayGame: (Game) -> Unit,
-) {
-    // The game you played last on this console (or, if none yet, your first favorite).
-    // Nothing is shown until you've played or starred something here.
-    val lastHere = remember(system.id, games, Custom.version.intValue) {
-        Custom.recentIn(mapOf(system to games)).firstOrNull()
-    }
-    val featured = lastHere ?: remember(system.id, games, Custom.version.intValue) {
-        games.firstOrNull { Custom.isFavorite(it) }
-    }
-    val more = remember(featured, games) { games.filter { it != featured }.take(30) }
-    Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, end = 12.dp, top = 4.dp)) {
-        Text("SYSTEM", color = Gold.Main, fontSize = 11.sp, letterSpacing = 2.sp)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val name = systemName(system).uppercase()
-            val size = fitFont(name, maxWidth, 34f, 14f)
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            Text(name, color = Gold.Main, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
-                fontSize = with(density) { size.dp.toSp() }, maxLines = 1, softWrap = false)
-        }
-        // A thin gold rule with a small diamond in the middle.
-        Row(Modifier.fillMaxWidth(0.75f).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).height(1.dp).background(Gold.Main.copy(alpha = 0.6f)))
-            Text(" ◇ ", color = Gold.Main, fontSize = 9.sp)
-            Box(Modifier.weight(1f).height(1.dp).background(Gold.Main.copy(alpha = 0.6f)))
-        }
-        Text("${games.size} GAMES", color = Gold.Dim, fontSize = 11.sp, letterSpacing = 1.5.sp)
-        Spacer(Modifier.height(8.dp))
-        if (featured != null) FeaturedCard(featured, if (lastHere != null) "LAST PLAYED" else "★ FAVORITE") { onPlayGame(featured) }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("MORE GAMES", color = Gold.Main, fontSize = 11.sp, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f))
-            var f by remember { mutableStateOf(false) }
-            Text("VIEW ALL ›", color = if (f) Gold.Bright else Gold.Dim, fontSize = 11.sp, letterSpacing = 1.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, if (f) Gold.Main else Color.Transparent, RoundedCornerShape(8.dp))
-                    .onFocusChanged { f = it.isFocused }
-                    .combinedClickable(onClick = { onOpenSystem(system) })
-                    .padding(horizontal = 6.dp, vertical = 3.dp))
-        }
-        // Only as many games as fit, no scrolling: D-pad down from the last one goes straight to
-        // the bar along the bottom. "View all" has the rest.
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val fit = (maxHeight.value / 50f).toInt().coerceAtLeast(1)
-            Column(Modifier.fillMaxWidth()) {
-                more.take(fit).forEach { game -> GoldGameRow(game) { onPlayGame(game) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeaturedCard(game: Game, heading: String, onPlay: () -> Unit) {
     val context = LocalContext.current
-    val cover = rememberBoxArt(context, game)
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Brush.horizontalGradient(listOf(Gold.Card, Gold.Panel)))
-            .border(1.dp, if (focused) Gold.Main else Gold.Line, RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(onClick = onPlay)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Thumb(cover ?: Custom.icon(game.system.id), game, 64.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(heading, color = Gold.Main, fontSize = 10.sp,
-                letterSpacing = 1.5.sp)
-            Text(game.label, color = Gold.Text, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
-                fontSize = 17.sp, maxLines = 2, lineHeight = 20.sp, overflow = TextOverflow.Ellipsis)
+    val activity = context as? MainActivity
+    val ver = Custom.version.intValue
+
+    // ---- Choices from Quick settings and Themes ----
+    val optStart = Custom.homeOpt("start")          // 0 Quick Start, 1 last console used
+    val optGameSort = Custom.homeOpt("gsort")
+    val optPics = Custom.homeOpt("pics")            // 0 console photo, 1 logo
+    val optArt = Custom.homeOpt("art")              // 0 box art, 1 text only
+    val showNames = Custom.homeOpt("names") == 0
+    val showCounts = Custom.homeOpt("counts") == 0
+    val showLastCard = Custom.homeOpt("lastc") == 0
+    val showStars = Custom.homeOpt("stars") == 0
+    val barNamesAlways = Custom.homeOpt("blabels") == 1
+    val artBackground = Custom.homeOpt("bg") == 1
+    val hi = CURSOR_COLORS[Custom.homeOpt("cursor").coerceIn(0, CURSOR_COLORS.lastIndex)]
+
+    // ---- What's in the library ----
+    val hiddenGame: (Game) -> Boolean = { g -> activity?.settings?.isGameHidden(g) == true }
+    val sideIds = remember(systems) { listOf(QUICK) + systems.map { it.first.id } }
+    val gamesById = remember(systems, ver) {
+        systems.associate { (s, g) -> s.id to g.filterNot(hiddenGame) }
+    }
+    val allGames = remember(gamesById) { gamesById.values.flatten() }
+    val recentAll = remember(systems, ver) {
+        Custom.recentIn(systems.toMap()).filterNot(hiddenGame)
+    }
+
+    // ---- Where the cursor is ----
+    var sideIdx by remember {
+        val startId = when {
+            !GoldMemory.started -> if (optStart == 1) focusedId else QUICK
+            else -> GoldMemory.sideId ?: focusedId
         }
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (focused) Gold.Bright else Gold.Main),
-            contentAlignment = Alignment.Center,
-        ) { Text("▶", color = Gold.OnMain, fontSize = 16.sp) }
+        GoldMemory.started = true
+        mutableIntStateOf(sideIds.indexOf(startId).coerceAtLeast(0))
+    }
+    if (sideIdx > sideIds.lastIndex) sideIdx = 0
+    var zone by remember { mutableStateOf(Zone.SIDE) }
+    var from by remember { mutableStateOf(Zone.SIDE) }
+    var filter by remember { mutableStateOf(if (sideIdx == 0) Filter.RECENT else Filter.ALL) }
+    var chip by remember { mutableIntStateOf(0) }
+    var listIdx by remember { mutableIntStateOf(0) }
+    var barIdx by remember { mutableIntStateOf(0) }
+    var panel by remember { mutableStateOf<String?>(null) }   // "quick" or "themes"
+    var panelIdx by remember { mutableIntStateOf(0) }
+
+    val sideId = sideIds[sideIdx]
+    val isQuick = sideId == QUICK
+    val system = systems.firstOrNull { it.first.id == sideId }?.first
+    val games = if (isQuick) allGames else gamesById[sideId].orEmpty()
+
+    // Last Played: the newest game for this console (or your first favorite here), or the newest anywhere.
+    val last: Game? = remember(sideId, games, ver) {
+        if (isQuick) recentAll.firstOrNull() ?: lastPlayed
+        else Custom.lastIn(games) ?: Custom.recentFor(games).firstOrNull() ?: Custom.favoritesIn(games).firstOrNull()
+    }
+    val secs: (Game) -> Long = { g -> PlayTime.seconds(context, g) }
+    val never: (Game) -> Boolean = { g -> PlayTime.lastPlayed(context, g) == 0L && PlayTime.seconds(context, g) == 0L }
+    fun sorted(list: List<Game>): List<Game> = when (optGameSort) {
+        1 -> list.sortedByDescending { it.label.lowercase() }
+        2 -> list.sortedByDescending(secs)
+        3 -> list.sortedBy(secs)
+        else -> list.sortedBy { it.label.lowercase() }
+    }
+    val timeCol = optGameSort >= 2
+    val entries: List<Entry> = remember(sideId, games, filter, optGameSort, ver, last) {
+        when (filter) {
+            Filter.ALL -> sorted(if (isQuick) games else games.filter { it != last }).map { Entry.G(it, timeCol) }
+            Filter.NEVER -> sorted(games.filter(never)).map { Entry.G(it, timeCol) }
+            Filter.RECENT -> (if (isQuick) recentAll.drop(1) else Custom.recentFor(games).filter { it != last })
+                .map { Entry.G(it, false) }
+            Filter.FAV -> sorted(Custom.favoritesIn(games)).map { Entry.G(it, timeCol) }
+            Filter.STATS -> {
+                if (games.isEmpty()) emptyList() else {
+                    val top = games.map { it to secs(it) }.sortedByDescending { it.second }
+                    val total = top.sumOf { it.second }
+                    buildList {
+                        add(Entry.Stat("Most played game", top.first().takeIf { it.second > 0 }?.first?.label ?: "None yet"))
+                        if (isQuick) {
+                            val bySys = top.groupBy { it.first.system }.mapValues { (_, v) -> v.sumOf { it.second } }
+                            val best = bySys.maxByOrNull { it.value }
+                            add(Entry.Stat("Most played console", best?.takeIf { it.value > 0 }?.key?.let { systemName(it) } ?: "None yet"))
+                        }
+                        add(Entry.Stat("Total time played", if (total < 3600) "${total / 60} minutes" else "${total / 3600} hours"))
+                        add(Entry.Stat("Never played", "${games.count(never)} of ${games.size} games"))
+                        top.filter { it.second > 0 }.take(5).forEach { add(Entry.G(it.first, true)) }
+                    }
+                }
+            }
+            Filter.RANDOM -> emptyList()
+        }
+    }
+    if (listIdx > entries.lastIndex) listIdx = entries.lastIndex.coerceAtLeast(0)
+
+    fun setSide(i: Int) {
+        val n = sideIds.size
+        sideIdx = ((i % n) + n) % n
+        filter = if (sideIdx == 0) Filter.RECENT else Filter.ALL
+        listIdx = 0
+        GoldMemory.sideId = sideIds[sideIdx]
+        val s = systems.firstOrNull { it.first.id == sideIds[sideIdx] }
+        if (s != null) onFocused(s.first.id, systemName(s.first), "${s.second.size} games")
+        else onFocused(null, "▶ Quick Start", "Last played, recent and favorites from every console")
+    }
+    LaunchedEffect(Unit) { GoldMemory.sideId = sideIds[sideIdx]; if (sideIdx > 0) setSide(sideIdx) }
+
+    fun play(g: Game?) { if (g != null) onPlayGame(g) else Toast.makeText(context, "Play any game once, then it shows up here.", Toast.LENGTH_SHORT).show() }
+    fun randomGame() {
+        val pool = games
+        if (pool.isEmpty()) Toast.makeText(context, "No games here yet", Toast.LENGTH_SHORT).show()
+        else { val g = pool.random(); Toast.makeText(context, "🎲 ${g.label}", Toast.LENGTH_SHORT).show(); onPlayGame(g) }
+    }
+    fun chipRow(i: Int) = if (i < 3) 0 else 1
+    fun toChipsFromSide(dirRight: Boolean) { zone = Zone.CHIPS; chip = if (dirRight) 0 else 2 }
+    fun pressChip() {
+        val f = CHIPS[chip]
+        if (f == Filter.RANDOM) randomGame() else { filter = f; listIdx = 0 }
+    }
+    fun openBar(i: Int) {
+        when (i) {
+            0 -> onSearch()
+            1 -> onOpenApps()
+            2 -> { panel = "quick"; panelIdx = 0; zone = Zone.PANEL }
+            3 -> { panel = "themes"; panelIdx = 0; zone = Zone.PANEL }
+            else -> onOpenSettings()
+        }
+    }
+    fun menuHere() {
+        when (zone) {
+            Zone.SIDE -> if (!isQuick) onMenu(sideId)
+            Zone.CARD -> last?.let(onGameMenu)
+            Zone.LIST -> (entries.getOrNull(listIdx) as? Entry.G)?.let { onGameMenu(it.game) }
+            else -> {}
+        }
+    }
+
+    // ---- Panels ----
+    val ids = systems.map { it.first.id }
+    val quickItems = listOf(
+        PanelItem("Sort consoles", "Changes the order down the left side",
+            listOf("By maker", "By generation", "A to Z"), { Custom.homeOpt("csort") }) { v ->
+            Custom.setHomeOpt("csort", v)
+            Custom.order = when (v) {
+                0 -> sortByMaker(ids)
+                1 -> sortByGeneration(ids)
+                else -> systems.sortedBy { systemName(it.first).lowercase() }.map { it.first.id }
+            }
+        },
+        PanelItem("Sort games", null, GAME_SORTS, { Custom.homeOpt("gsort") }) { Custom.setHomeOpt("gsort", it) },
+        PanelItem("Cursor starts on", "When Taco Launcher opens",
+            listOf("Quick Start", "Last console used"), { Custom.homeOpt("start") }) { Custom.setHomeOpt("start", it) },
+        PanelItem("Controller and Taco Line", "Pair a controller, move the Taco Line", open = onOpenSettings),
+        PanelItem("All settings", null, open = onOpenSettings),
+    )
+    fun showHide(label: String, key: String, about: String? = null) =
+        PanelItem(label, about, listOf("Show", "Hide"), { Custom.homeOpt(key) }) { Custom.setHomeOpt(key, it) }
+    val themeItems = listOf(
+        PanelItem("Theme", "Each theme has its own home screen",
+            Theme.entries.map { it.label }, { Custom.theme.ordinal }) { Custom.theme = Theme.entries[it] },
+        PanelItem("Cursor color", null, listOf("Yellow", "Gold", "White"), { Custom.homeOpt("cursor") }) { Custom.setHomeOpt("cursor", it) },
+        PanelItem("Console pictures", null, listOf("Console photo", "Logo"), { Custom.homeOpt("pics") }) { Custom.setHomeOpt("pics", it) },
+        PanelItem("Game pictures", "Box art, or just the names", listOf("Box art", "Text only"), { Custom.homeOpt("art") }) { Custom.setHomeOpt("art", it) },
+        showHide("Console names", "names"),
+        showHide("Game counts", "counts"),
+        showHide("Last Played card", "lastc"),
+        showHide("Favorite stars", "stars"),
+        PanelItem("Bottom bar names", "Only on the selected icon, or always",
+            listOf("When selected", "Always"), { Custom.homeOpt("blabels") }) { Custom.setHomeOpt("blabels", it) },
+        PanelItem("Background", null, listOf("Plain black", "Console art"), { Custom.homeOpt("bg") }) { Custom.setHomeOpt("bg", it) },
+    )
+    val panelItems = if (panel == "themes") themeItems else quickItems
+    if (panelIdx > panelItems.lastIndex) panelIdx = 0
+    fun change(item: PanelItem, d: Int) {
+        val o = item.options ?: return
+        item.set(((item.value() + d) % o.size + o.size) % o.size)
+    }
+
+    // ---- The controller ----
+    fun press(k: String) {
+        val n = entries.size
+        when (zone) {
+            Zone.SIDE -> when (k) {
+                "up" -> setSide(sideIdx - 1)
+                "down" -> setSide(sideIdx + 1)
+                "a" -> {
+                    if (systems.isEmpty()) onPickFolder()
+                    else if (showLastCard) zone = Zone.CARD
+                    else { chip = 0; zone = Zone.CHIPS }
+                }
+                "left" -> { from = Zone.SIDE; zone = Zone.BAR; barIdx = 0 }
+                "right" -> { from = Zone.SIDE; zone = Zone.BAR; barIdx = 4 }
+            }
+            Zone.CARD -> when (k) {
+                "left", "right" -> toChipsFromSide(k == "right")
+                "down" -> { zone = Zone.CHIPS; val fi = CHIPS.indexOf(filter); chip = if (fi in 0..2) fi else 0 }
+                "up" -> { if (n > 0) { zone = Zone.LIST; listIdx = n - 1 } else { zone = Zone.CHIPS; chip = 3 } }
+                "a" -> play(last)
+            }
+            Zone.CHIPS -> {
+                val r = chipRow(chip); val p = chip - r * 3
+                when (k) {
+                    "left" -> chip = r * 3 + (p + 2) % 3
+                    "right" -> chip = r * 3 + (p + 1) % 3
+                    "up" -> {
+                        if (r == 1) chip = p
+                        else if (showLastCard) zone = Zone.CARD
+                        else if (n > 0) { zone = Zone.LIST; listIdx = n - 1 }
+                    }
+                    "down" -> {
+                        if (r == 0) chip = 3 + p
+                        else if (n > 0) { zone = Zone.LIST; listIdx = 0 }
+                        else if (showLastCard) zone = Zone.CARD
+                        else chip = p
+                    }
+                    "a" -> pressChip()
+                }
+            }
+            Zone.LIST -> when (k) {
+                "up" -> {
+                    if (listIdx == 0) { zone = Zone.CHIPS; if (chipRow(chip) != 1) chip = 3 } else listIdx--
+                }
+                "down" -> {
+                    if (listIdx < n - 1) listIdx++
+                    else if (showLastCard) zone = Zone.CARD
+                    else { zone = Zone.CHIPS; chip = 0 }
+                }
+                "left", "right" -> toChipsFromSide(k == "right")
+                "a" -> (entries.getOrNull(listIdx) as? Entry.G)?.let { onPlayGame(it.game) }
+            }
+            Zone.BAR -> when (k) {
+                "left" -> barIdx = (barIdx + 4) % 5
+                "right" -> barIdx = (barIdx + 1) % 5
+                "up" -> zone = from
+                "a" -> openBar(barIdx)
+            }
+            Zone.PANEL -> when (k) {
+                "up" -> panelIdx = (panelIdx - 1 + panelItems.size) % panelItems.size
+                "down" -> panelIdx = (panelIdx + 1) % panelItems.size
+                "left" -> change(panelItems[panelIdx], -1)
+                "right" -> change(panelItems[panelIdx], 1)
+                "a" -> {
+                    val item = panelItems[panelIdx]
+                    val go = item.open
+                    if (go != null) { zone = Zone.BAR; panel = null; go() } else change(item, 1)
+                }
+            }
+        }
+    }
+    fun back(): Boolean {
+        when (zone) {
+            Zone.SIDE -> return false
+            Zone.PANEL -> { panel = null; zone = Zone.BAR }
+            Zone.BAR -> zone = from
+            else -> zone = Zone.SIDE
+        }
+        return true
+    }
+
+    // B and Start come in through the activity, not as key presses.
+    if (activity != null) {
+        val backFn by rememberUpdatedState(::back)
+        val menuFn by rememberUpdatedState(::menuHere)
+        DisposableEffect(activity) {
+            val prevBack = activity.onBackRequest
+            val prevStart = activity.onStartButton
+            val backHandler: () -> Boolean = { backFn() || (prevBack?.invoke() ?: false) }
+            val startHandler: () -> Boolean = { menuFn(); true }
+            activity.onBackRequest = backHandler
+            activity.onStartButton = startHandler
+            onDispose {
+                if (activity.onBackRequest === backHandler) activity.onBackRequest = prevBack
+                if (activity.onStartButton === startHandler) activity.onStartButton = prevStart
+            }
+        }
+    }
+    SideEffect { TouchControls.homePanelOpen.value = zone == Zone.PANEL }
+
+    val tapSide: (Int) -> Unit = { i ->
+        if (zone == Zone.SIDE && sideIdx == i) press("a") else { if (sideIdx != i) setSide(i); zone = Zone.SIDE; panel = null }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Gold.Bg)
+            .focusRequester(first)
+            .onPreviewKeyEvent { e ->
+                val k = when (e.key) {
+                    Key.DirectionUp -> "up"; Key.DirectionDown -> "down"
+                    Key.DirectionLeft -> "left"; Key.DirectionRight -> "right"
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> "a"
+                    else -> null
+                } ?: return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown) press(k)
+                true
+            }
+            .focusable(),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                // ---- Consoles, down the left ----
+                val away = zone != Zone.SIDE && !(zone == Zone.BAR && from == Zone.SIDE) && zone != Zone.PANEL
+                BoxWithConstraints(
+                    Modifier.width(96.dp).fillMaxHeight().background(Gold.Panel)
+                        .dragSteps(60.dp) { d -> zone = Zone.SIDE; setSide(sideIdx + d) },
+                ) {
+                    val tileH = 82.dp
+                    val vis = ((maxHeight - 28.dp) / tileH).toInt().coerceAtLeast(1)
+                    val top = windowTop("side", sideIdx, vis, sideIds.size)
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                        MoreArrow(up = true, count = top)
+                        for (i in top until minOf(sideIds.size, top + vis)) {
+                            val id = sideIds[i]
+                            val sys = systems.firstOrNull { it.first.id == id }
+                            ConsoleTile(
+                                id = id, name = sys?.first?.let { systemName(it) } ?: "Quick Start",
+                                count = if (sys == null) "All consoles" else "${gamesById[id]?.size ?: 0} games",
+                                selected = i == sideIdx, focused = zone == Zone.SIDE && i == sideIdx,
+                                dim = away && i != sideIdx, logo = optPics == 1,
+                                showName = showNames, showCount = showCounts, hi = hi,
+                                modifier = Modifier.padding(horizontal = 5.dp).taps(
+                                    onTap = { tapSide(i) },
+                                    onHold = { if (id != QUICK) onMenu(id) else tapSide(i) }),
+                            )
+                        }
+                        MoreArrow(up = false, count = sideIds.size - (top + vis))
+                    }
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Gold.Line))
+
+                // ---- The selected console ----
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (artBackground) {
+                        val artId = if (isQuick) last?.system?.id else sideId
+                        val art = artId?.let { Custom.icon(it) }
+                        if (art != null) Image(art, null, contentScale = ContentScale.Fit, alpha = 0.16f,
+                            modifier = Modifier.fillMaxWidth(0.7f).align(Alignment.CenterEnd).padding(end = 10.dp))
+                    }
+                    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 10.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (systems.isEmpty()) {
+                            Text("Pick your games folder to begin", color = Gold.Dim, fontSize = 14.sp)
+                            Text("Press A on Quick Start", color = Gold.Dim, fontSize = 12.sp)
+                            return@Column
+                        }
+                        // Header: the console's logo (or name) and how many games.
+                        Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val logo = system?.let { Custom.logo(it.id) }
+                            Box(Modifier.weight(1f)) {
+                                if (logo != null) Image(logo, system?.let { systemName(it) }, contentScale = ContentScale.Fit,
+                                    alignment = Alignment.CenterStart, modifier = Modifier.height(30.dp).widthIn(max = 170.dp))
+                                else Text(if (isQuick) "Quick Start" else system?.let { systemName(it) } ?: "",
+                                    color = Gold.Main, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp, maxLines = 1, softWrap = false)
+                            }
+                            if (showCounts) Text(if (isQuick) "from every console" else "${games.size} games",
+                                color = Gold.Dim, fontSize = 11.sp, maxLines = 1)
+                        }
+                        if (showLastCard) LastCard(last, isQuick, zone == Zone.CARD, optArt == 0, hi,
+                            Modifier.taps(onTap = { if (zone == Zone.CARD) play(last) else zone = Zone.CARD },
+                                onHold = { last?.let(onGameMenu) }))
+                        // Two staggered rows of buttons.
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            CHIP_ROWS.forEachIndexed { r, row ->
+                                Row(Modifier.fillMaxWidth().padding(start = if (r == 1) 28.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    row.forEachIndexed { j, f ->
+                                        val i = r * 3 + j
+                                        Chip(f, on = filter == f, focused = zone == Zone.CHIPS && chip == i, hi = hi,
+                                            modifier = Modifier.weight(1f).taps(onTap = { zone = Zone.CHIPS; chip = i; pressChip() }))
+                                    }
+                                }
+                            }
+                        }
+                        // The list's heading.
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                            val title = when (filter) {
+                                Filter.STATS -> "YOUR STATS"
+                                Filter.NEVER -> "NEVER PLAYED"
+                                Filter.FAV -> "FAVORITES"
+                                Filter.RECENT -> "RECENTLY PLAYED"
+                                else -> if (isQuick) "ALL GAMES" else "MORE GAMES"
+                            }
+                            Text(title, color = Gold.Main, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
+                            if (filter != Filter.RECENT && filter != Filter.STATS)
+                                Text(GAME_SORTS[optGameSort.coerceIn(0, 3)], color = Gold.Dim, fontSize = 10.sp)
+                        }
+                        // The games.
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth().weight(1f)
+                                .dragSteps(34.dp) { d ->
+                                    if (entries.isNotEmpty()) { zone = Zone.LIST; listIdx = (listIdx + d).coerceIn(0, entries.lastIndex) }
+                                },
+                        ) {
+                            val rowH = 42.dp
+                            val vis = ((maxHeight - 28.dp) / rowH).toInt().coerceAtLeast(1)
+                            val top = windowTop("list", listIdx, vis, entries.size)
+                            Column(Modifier.fillMaxSize()) {
+                                MoreArrow(up = true, count = top)
+                                if (entries.isEmpty()) Text(
+                                    if (filter == Filter.RECENT) "Nothing played here yet." else "Nothing here yet for this console.",
+                                    color = Gold.Dim, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+                                for (i in top until minOf(entries.size, top + vis)) {
+                                    val focusedRow = zone == Zone.LIST && listIdx == i
+                                    val rowMod = Modifier.taps(
+                                        onTap = { if (focusedRow) press("a") else { zone = Zone.LIST; listIdx = i } },
+                                        onHold = { (entries.getOrNull(i) as? Entry.G)?.let { onGameMenu(it.game) } })
+                                    when (val e = entries[i]) {
+                                        is Entry.Stat -> StatRow(e, focusedRow, hi, rowMod)
+                                        is Entry.G -> GameRow(e.game, showSystem = isQuick, time = if (e.showTime) playedText(secs(e.game)) else null,
+                                            star = showStars && Custom.isFavorite(e.game), art = optArt == 0,
+                                            focused = focusedRow, hi = hi, modifier = rowMod)
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                MoreArrow(up = false, count = entries.size - (top + vis))
+                            }
+                        }
+                    }
+                }
+            }
+            // ---- Icon bar along the bottom ----
+            Row(
+                Modifier.fillMaxWidth().height(54.dp).background(Gold.Panel).drawBehind {
+                    drawLine(Gold.Line, androidx.compose.ui.geometry.Offset(0f, 0f),
+                        androidx.compose.ui.geometry.Offset(size.width, 0f), 1f)
+                },
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("⌕" to "Search", "▦" to "Apps", "☷" to "Quick", "◐" to "Themes", "⚙" to "Settings")
+                    .forEachIndexed { i, (icon, label) ->
+                        val focused = zone == Zone.BAR && barIdx == i
+                        val showTip = !barNamesAlways && (focused || (zone == Zone.PANEL && barIdx == i))
+                        BarButton(icon, label, focused, showTip, barNamesAlways, hi,
+                            Modifier.taps(onTap = {
+                                if (zone != Zone.BAR && zone != Zone.PANEL) from = zone
+                                if (zone == Zone.PANEL && barIdx == i) { panel = null; zone = Zone.BAR }
+                                else { barIdx = i; zone = Zone.BAR; panel = null; openBar(i) }
+                            }))
+                    }
+            }
+        }
+
+        // ---- Quick settings / Themes, see-through so changes show live ----
+        if (zone == Zone.PANEL && panel != null) {
+            Box(Modifier.fillMaxSize().taps(onTap = { panel = null; zone = Zone.BAR }))
+            SettingsPanel(
+                title = if (panel == "themes") "Themes" else "Quick settings",
+                about = if (panel == "themes") "Changes show live as you go." else "Things you change often. Left and right change a setting right away.",
+                items = panelItems, selected = panelIdx, hi = hi,
+                onTap = { i, d ->
+                    panelIdx = i
+                    if (d != 0) change(panelItems[i], d) else press("a")
+                },
+                onStep = { d -> panelIdx = (panelIdx + d + panelItems.size) % panelItems.size },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 54.dp),
+            )
+        }
+    }
+}
+
+/** Keeps the selected row in view, scrolling the window only when it has to. */
+private val windowTops = HashMap<String, Int>()
+private fun windowTop(key: String, sel: Int, vis: Int, size: Int): Int {
+    var top = windowTops[key] ?: 0
+    if (sel < top) top = sel
+    if (sel >= top + vis) top = sel - vis + 1
+    top = top.coerceIn(0, (size - vis).coerceAtLeast(0))
+    windowTops[key] = top
+    return top
+}
+
+@Composable
+private fun MoreArrow(up: Boolean, count: Int) {
+    Box(Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.Center) {
+        if (count > 0) Text((if (up) "▲ " else "▼ ") + "$count more", color = Gold.Main, fontSize = 9.sp, maxLines = 1)
+    }
+}
+
+private fun Modifier.cursor(focused: Boolean, hi: Color, shape: RoundedCornerShape, idle: Color = Color.Transparent): Modifier =
+    this.clip(shape).background(if (focused) Gold.Lit else idle)
+        .border(2.dp, if (focused) hi else Color.Transparent, shape)
+
+/** Shrinks long names so they fit on two lines instead of being cut off. */
+private fun fitSize(text: String, normal: Float, long: Int, longer: Int): Float = when {
+    text.length <= long -> normal
+    text.length <= longer -> normal - 1.5f
+    else -> normal - 3f
+}
+
+@Composable
+private fun ConsoleTile(
+    id: String, name: String, count: String, selected: Boolean, focused: Boolean, dim: Boolean,
+    logo: Boolean, showName: Boolean, showCount: Boolean, hi: Color, modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier.fillMaxWidth().height(78.dp).padding(bottom = 4.dp)
+            .alpha(if (dim) 0.45f else 1f)
+            .cursor(focused, hi, shape, if (selected) Gold.Lit else Color(0xFF171512))
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (id == QUICK) {
+            Box(Modifier.size(30.dp).clip(CircleShape).border(2.dp, Gold.Main, CircleShape), contentAlignment = Alignment.Center) {
+                Text("▶", color = Gold.Main, fontSize = 13.sp)
+            }
+        } else {
+            val pic = if (logo) Custom.logo(id) ?: Custom.icon(id) else Custom.icon(id) ?: Custom.logo(id)
+            val h = if (!showName) 52.dp else if (logo) 30.dp else 40.dp
+            if (pic != null) Image(pic, null, contentScale = ContentScale.Fit, modifier = Modifier.height(h).fillMaxWidth())
+            else Text(lookFor(id).short, color = if (selected) Gold.Bright else Gold.Main, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        if (showName || id == QUICK) Text(name, color = if (selected) Gold.Bright else Gold.Dim,
+            fontSize = fitSize(name, 10f, 12, 18).sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium,
+            maxLines = 2, textAlign = TextAlign.Center)
+        if (showCount) Text(count, color = Color(0xFF7D776D), fontSize = 9.sp, maxLines = 1)
     }
 }
 
 @Composable
-private fun GoldGameRow(game: Game, onPlay: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val cover = remember(game.uri, Custom.version.intValue) { BoxArt.cached(game) }
+private fun LastCard(game: Game?, isQuick: Boolean, focused: Boolean, art: Boolean, hi: Color, modifier: Modifier) {
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (focused) Gold.Lit else Color.Transparent)
-            .border(1.dp, if (focused) Gold.Main else Color.Transparent, RoundedCornerShape(10.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(onClick = onPlay)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+        modifier.fillMaxWidth().clip(shape).background(Gold.Card)
+            .border(2.dp, if (focused) hi else Gold.Line, shape).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Thumb(cover ?: Custom.icon(game.system.id), game, 36.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(game.label.uppercase(), color = if (focused) Gold.Bright else Gold.Text, fontSize = 13.sp,
-            letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (Custom.isFavorite(game)) Text("★", color = Gold.Main, fontSize = 16.sp)
+        if (game != null && art) {
+            Cover(game, 56.dp, 64.dp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text("LAST PLAYED", color = Gold.Main, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+            val title = game?.label ?: "Nothing played yet"
+            Text(title, color = Gold.Text, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
+                fontSize = fitSize(title, 16f, 16, 28).sp, lineHeight = 18.sp, maxLines = 2)
+            if (game != null && isQuick) Text(systemName(game.system), color = Gold.Dim, fontSize = 10.sp, maxLines = 1)
+            if (game == null) Text("Pick a game below", color = Gold.Dim, fontSize = 10.sp)
+        }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(if (focused) Gold.Bright else Gold.Main),
+            contentAlignment = Alignment.Center) { Text("▶", color = Gold.OnMain, fontSize = 16.sp) }
     }
 }
 
 @Composable
-private fun Thumb(image: ImageBitmap?, game: Game, size: Dp) {
+private fun Cover(game: Game, w: Dp, h: Dp) {
+    val image = rememberBoxArt(LocalContext.current, game)
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Gold.Card)
-            .border(1.dp, Gold.Line, RoundedCornerShape(8.dp)),
+        Modifier.size(w, h).clip(RoundedCornerShape(4.dp)).background(Gold.Card).border(1.dp, Gold.Line, RoundedCornerShape(4.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize())
+        if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text(game.label.take(1).uppercase(), color = Gold.Main, fontFamily = Gold.Heading,
-            fontWeight = FontWeight.Bold, fontSize = (size.value * 0.45f).sp)
+            fontWeight = FontWeight.Bold, fontSize = (w.value * 0.4f).sp)
     }
 }
 
 @Composable
-private fun RowScope.BottomButton(icon: String, label: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Gold.Lit else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun Chip(f: Filter, on: Boolean, focused: Boolean, hi: Color, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier.height(29.dp).clip(shape).background(if (focused) Gold.Lit else Gold.Panel)
+            .border(2.dp, if (focused) hi else if (on) Color(0xFF5A4A28) else Gold.Line, shape)
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, color = if (focused) Gold.Bright else Gold.Main, fontSize = 18.sp)
-        Text(label, color = if (focused) Gold.Bright else Gold.Dim, fontSize = 8.sp, letterSpacing = 0.8.sp,
-            maxLines = 1, softWrap = false)
+        Text(f.icon, color = if (on || focused) Gold.Bright else Gold.Main, fontSize = 11.sp)
+        Spacer(Modifier.width(3.dp))
+        Text(f.label, color = if (on || focused) Gold.Bright else Gold.Dim, fontSize = 10.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
-private fun GoldButton(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(12.dp))
-            .border(1.dp, Gold.Main, RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun GameRow(
+    game: Game, showSystem: Boolean, time: String?, star: Boolean, art: Boolean,
+    focused: Boolean, hi: Color, modifier: Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth().height(42.dp).cursor(focused, hi, RoundedCornerShape(10.dp))
+            .padding(horizontal = if (art) 6.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, color = Gold.Main, fontSize = 18.sp)
-        Text(label, color = Gold.Dim, fontSize = 9.sp, maxLines = 2)
+        if (art) { Cover(game, 30.dp, 36.dp); Spacer(Modifier.width(10.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(game.label, color = if (focused) Gold.Bright else Gold.Text,
+                fontSize = fitSize(game.label, 12.5f, 24, 40).sp, lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium, maxLines = 2)
+            if (showSystem) Text(systemName(game.system), color = Gold.Dim, fontSize = 10.sp, maxLines = 1)
+        }
+        if (time != null) Text(time, color = Gold.Dim, fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
+        if (star) Text("★", color = Gold.Main, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun StatRow(e: Entry.Stat, focused: Boolean, hi: Color, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(42.dp).cursor(focused, hi, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(e.label, color = Gold.Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(e.value, color = Gold.Bright, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End, maxLines = 2, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun BarButton(icon: String, label: String, focused: Boolean, tip: Boolean, always: Boolean, hi: Color, modifier: Modifier) {
+    Box(modifier.width(54.dp).height(46.dp)) {
+        Column(
+            Modifier.fillMaxSize().cursor(focused, hi, RoundedCornerShape(12.dp)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(icon, color = Gold.Main, fontSize = 20.sp, lineHeight = 22.sp)
+            if (always) Text(label, color = if (focused) Gold.Bright else Gold.Dim, fontSize = 9.sp, maxLines = 1, softWrap = false)
+        }
+        // The name pops up above the selected icon.
+        if (tip) Box(
+            Modifier.align(Alignment.TopCenter).offset(y = (-22).dp).wrapContentWidth(unbounded = true)
+                .clip(RoundedCornerShape(6.dp)).background(Gold.Main).padding(horizontal = 7.dp, vertical = 2.dp),
+        ) { Text(label, color = Gold.OnMain, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+    }
+}
+
+@Composable
+private fun SettingsPanel(
+    title: String, about: String, items: List<PanelItem>, selected: Int, hi: Color,
+    onTap: (index: Int, dir: Int) -> Unit, onStep: (Int) -> Unit, modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    Column(
+        modifier.fillMaxWidth().height(236.dp).clip(shape).background(Color(0xC70A0A0A))
+            .border(1.dp, Gold.Main, shape)
+            .taps(onTap = {})   // taps on the panel itself don't close it
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, color = Gold.Bright, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                modifier = Modifier.weight(1f))
+            Text("B or tap outside closes", color = Gold.Dim, fontSize = 10.sp)
+        }
+        Text(about, color = Gold.Dim, fontSize = 11.sp, lineHeight = 13.sp)
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).dragSteps(40.dp, onStep)) {
+            val rowH = 45.dp
+            val vis = ((maxHeight - 28.dp) / rowH).toInt().coerceAtLeast(1)
+            val top = windowTop("panel$title", selected, vis, items.size)
+            Column(Modifier.fillMaxSize()) {
+                MoreArrow(up = true, count = top)
+                for (i in top until minOf(items.size, top + vis)) {
+                    val item = items[i]
+                    val focused = i == selected
+                    Row(
+                        Modifier.fillMaxWidth().height(41.dp).padding(bottom = 4.dp)
+                            .cursor(focused, hi, RoundedCornerShape(10.dp), Color(0xB8121212))
+                            .taps(onTap = { onTap(i, 0) })
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.label, color = Gold.Text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            item.about?.let { a -> Text(a, color = Gold.Dim, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1) }
+                        }
+                        val o = item.options
+                        if (o != null) {
+                            Text("◀", color = Gold.Main, fontSize = 11.sp,
+                                modifier = Modifier.taps(onTap = { onTap(i, -1) }).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(o[item.value().coerceIn(0, o.lastIndex)], color = Gold.Bright, fontSize = 11.5.sp, maxLines = 1)
+                            Text("▶", color = Gold.Main, fontSize = 11.sp,
+                                modifier = Modifier.taps(onTap = { onTap(i, 1) }).padding(horizontal = 6.dp, vertical = 8.dp))
+                        } else Text("A opens ›", color = Gold.Main, fontSize = 10.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                MoreArrow(up = false, count = items.size - (top + vis))
+            }
+        }
     }
 }

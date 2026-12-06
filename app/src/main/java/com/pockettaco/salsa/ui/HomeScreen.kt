@@ -98,6 +98,7 @@ fun HomeScreen(
     onRescan: () -> Unit,
     onPlayGame: (Game) -> Unit = {},
     onSearch: () -> Unit = {},
+    onGameMenu: (Game) -> Unit = {},
 ) {
     val view = Custom.homeView
     val systems = arrange(library.entries.map { it.key to it.value })
@@ -184,6 +185,7 @@ fun HomeScreen(
                     onPickFolder = onPickFolder,
                     onPlayGame = onPlayGame,
                     onSearch = onSearch,
+                    onGameMenu = onGameMenu,
                 )
             }
             is Panel.Menu -> SystemMenu(
@@ -281,6 +283,7 @@ private fun SystemsView(
     onPickFolder: () -> Unit,
     onPlayGame: (Game) -> Unit = {},
     onSearch: () -> Unit = {},
+    onGameMenu: (Game) -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     val focusIndex = systems.indexOfFirst { it.first.id == focusedId }.coerceAtLeast(0)
@@ -323,7 +326,7 @@ private fun SystemsView(
     }
     if (view == HomeView.GOLD) {
         GoldHome(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
-            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch, onGameMenu)
         return
     }
 

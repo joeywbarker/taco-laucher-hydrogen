@@ -166,6 +166,10 @@ object Custom {
         p().edit().putString("gview_$id", next.name).apply(); changed()
     }
 
+    /** Black & Gold home screen choices (Quick settings and Themes buttons), each a number. */
+    fun homeOpt(key: String, default: Int = 0): Int { read(); return p().getInt("home_$key", default) }
+    fun setHomeOpt(key: String, value: Int) { p().edit().putInt("home_$key", value).apply(); changed() }
+
     /** System ids in the order you arranged them (systems not listed go after, in the usual order). */
     var order: List<String>
         get() { read(); return p().getString("order", "")!!.split(',').filter { it.isNotBlank() } }
