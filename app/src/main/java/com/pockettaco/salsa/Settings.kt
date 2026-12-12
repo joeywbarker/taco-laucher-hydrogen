@@ -3,6 +3,30 @@ package com.pockettaco.salsa
 import android.content.Context
 import android.net.Uri
 
+/**
+ * The defaults that matter most, in plain code so they can be unit tested.
+ * Taco mode is the default and full screen is opt-in only: the launcher is
+ * designed for the Pocket Taco being attached, and nothing renders under it.
+ */
+internal object SettingsDefaults {
+    const val SCREEN_MODE = "taco"
+    const val FULL_ROTATION = "sideways"
+    const val AUTO_FULL_SIDEWAYS = false
+    const val COVERED_FALLBACK = 0.40f
+
+    fun validScreenMode(value: String?): String =
+        value.takeIf { it == "taco" || it == "full" } ?: SCREEN_MODE
+
+    fun validFullRotation(value: String?): String =
+        value.takeIf { it in setOf("sideways", "turn", "upright") } ?: FULL_ROTATION
+
+    /** The Taco hides about 6.3 cm of screen, so a shorter phone loses a bigger share. */
+    fun guessedCover(tallCm: Float): Float =
+        if (tallCm in 8f..30f) (6.3f / tallCm).coerceIn(0.25f, 0.75f) else COVERED_FALLBACK
+
+    fun clampCovered(value: Float): Float = value.coerceIn(0f, 0.75f)
+}
+
 /** Small saved preferences. Plain SharedPreferences keeps things simple. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("taco", Context.MODE_PRIVATE)
@@ -18,13 +42,13 @@ class Settings(context: Context) {
         val tallPx = maxOf(m.heightPixels, m.widthPixels).toFloat()
         val dpi = if (m.heightPixels >= m.widthPixels) m.ydpi else m.xdpi
         val tallCm = tallPx / dpi * 2.54f
-        if (tallCm in 8f..30f) (6.3f / tallCm).coerceIn(0.25f, 0.75f) else 0.40f
-    }.getOrDefault(0.40f)
+        SettingsDefaults.guessedCover(tallCm)
+    }.getOrDefault(SettingsDefaults.COVERED_FALLBACK)
 
     /** How much of the screen bottom the Taco covers (the Taco Line), 0.0 to 0.75 of the full screen height. */
     var coveredFraction: Float
         get() = prefs.getFloat("covered", guessedCover)
-        set(v) = prefs.edit().putFloat("covered", v.coerceIn(0f, 0.75f)).apply()
+        set(v) = prefs.edit().putFloat("covered", SettingsDefaults.clampCovered(v)).apply()
 
     /**
      * False until the first-run setup is finished (or skipped). Someone updating from an older
@@ -74,17 +98,17 @@ class Settings(context: Context) {
      * "full": Taco off. The whole screen is used and it can turn sideways.
      */
     var screenMode: String
-        get() = prefs.getString("screenMode", "taco").takeIf { it == "taco" || it == "full" } ?: "taco"
+        get() = SettingsDefaults.validScreenMode(prefs.getString("screenMode", SettingsDefaults.SCREEN_MODE))
         set(v) = prefs.edit().putString("screenMode", if (v == "full") "full" else "taco").apply()
 
     /** Full screen turns "sideways" (default), "turn" (with the phone) or "upright". */
     var fullRotation: String
-        get() = prefs.getString("fullRotation", "sideways").takeIf { it in setOf("sideways", "turn", "upright") } ?: "sideways"
+        get() = SettingsDefaults.validFullRotation(prefs.getString("fullRotation", SettingsDefaults.FULL_ROTATION))
         set(v) = prefs.edit().putString("fullRotation", v).apply()
 
     /** Turning the phone sideways switches to full screen; upright brings Taco mode back. Off by default. */
     var autoFullSideways: Boolean
-        get() = prefs.getBoolean("autoFullSideways", false)
+        get() = prefs.getBoolean("autoFullSideways", SettingsDefaults.AUTO_FULL_SIDEWAYS)
         set(v) = prefs.edit().putBoolean("autoFullSideways", v).apply()
 
     /** Open emulators in a window that fits above the Taco (Samsung pop-up window). */

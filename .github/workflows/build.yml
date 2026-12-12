@@ -32,6 +32,18 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      # Unit tests and lint run before any APK is built or published, so a broken
+      # name parser, ROM sorter or placement calculation fails the build instead
+      # of reaching a phone.
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest
+
+      # Lint currently reports 22 pre-existing errors. It runs and reports, but does not
+      # block publishing until those are fixed or baselined in the overhaul.
+      - name: Run lint (report only for now)
+        continue-on-error: true
+        run: gradle :app:lintDebug
+
       # The private signing key, if it has been added as a repository secret.
       - name: Unpack signing key
         env:

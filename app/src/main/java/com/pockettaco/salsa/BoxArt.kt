@@ -158,8 +158,8 @@ object BoxArt {
         version.intValue++
     }
 
-    private fun repo(collection: String) = collection.replace(' ', '_')
-    private fun encodePathSegment(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    internal fun repo(collection: String) = collection.replace(' ', '_')
+    internal fun encodePathSegment(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** The names of every cover for one console folder, fetched once a month and kept. */
     private fun index(system: String, collection: String, folder: String): List<String>? {
@@ -203,10 +203,10 @@ object BoxArt {
     }
 
     /** "Pokemon - Crystal Version (USA) [!]" → "pokemoncrystalversion". */
-    private fun plain(s: String) = s.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), "")
+    internal fun plain(s: String) = s.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), "")
         .replace("&", "and").lowercase().filter { it.isLetterOrDigit() }
 
-    private fun closest(file: String, names: List<String>): String? {
+    internal fun closest(file: String, names: List<String>): String? {
         names.firstOrNull { it == file }?.let { return it }
         val want = plain(file)
         if (want.isEmpty()) return null

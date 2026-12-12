@@ -140,6 +140,9 @@ private val GDI_LINE = Regex("""^\d+\s+\d+\s+\d+\s+\d+\s+(\S+)""")
 private val TRACK = Regex("""(?i)(\(\s*track\s*\d+\s*\)|^track\s*\d+$)""")
 private val QUOTED = Regex("\"([^\"]+)\"")
 
+/** A game file reduced to plain text, so the one-entry-per-game rules can be unit tested. */
+internal data class RomEntry(val title: String, val file: String, val systemId: String)
+
 /**
  * One folder's games, with each game listed once. A disc game is often a .cue or .gdi plus a
  * file per track ("Tomb Raider (Track 1).bin", "track03.raw"); only the .cue/.gdi starts it, so
@@ -148,13 +151,23 @@ private val QUOTED = Regex("\"([^\"]+)\"")
  */
 private fun oneEntryPerGame(games: List<Game>, read: (Uri) -> String?): List<Game> {
     if (games.size < 2) return games
-    fun ext(g: Game) = g.file.substringAfterLast('.', "").lowercase()
-    val lists = games.filter { ext(it) in PLAYLISTS }
-    var keep = games
+    val byEntry = games.associateBy { RomEntry(it.title, it.file, it.system.id) }
+    val kept = dedupeRomEntries(byEntry.keys.toList()) { entry ->
+        byEntry[entry]?.let { read(it.uri) }
+    }
+    return kept.mapNotNull { byEntry[it] }
+}
+
+/** The pure rules behind [oneEntryPerGame]. [read] gives a playlist file's text, or null. */
+internal fun dedupeRomEntries(entries: List<RomEntry>, read: (RomEntry) -> String?): List<RomEntry> {
+    if (entries.size < 2) return entries
+    fun ext(g: RomEntry) = g.file.substringAfterLast('.', "").lowercase()
+    val lists = entries.filter { ext(it) in PLAYLISTS }
+    var keep = entries
     if (lists.isNotEmpty()) {
         // Track files: "(Track 2)" or "track02", or named after a .cue/.gdi in this folder
         // ("Game (USA).cue" with "Game (USA) (Track 01).bin").
-        fun afterList(g: Game) = lists.any { l ->
+        fun afterList(g: RomEntry) = lists.any { l ->
             g.title == l.title || g.title.startsWith(l.title + " (") || g.title.startsWith(l.title + " [")
         }
         keep = keep.filter { g -> g in lists || ext(g) !in TRACK_FILES || !(TRACK.containsMatchIn(g.title) || afterList(g)) }
@@ -162,17 +175,17 @@ private fun oneEntryPerGame(games: List<Game>, read: (Uri) -> String?): List<Gam
         if (keep.size > lists.size || lists.any { ext(it) == "m3u" }) {
             val tracksLeft = keep.any { it !in lists && ext(it) in TRACK_FILES }
             val named = lists.filter { ext(it) == "m3u" || tracksLeft }
-                .flatMap { l -> filesNamedIn(read(l.uri) ?: "") }.toSet()
+                .flatMap { l -> filesNamedIn(read(l) ?: "") }.toSet()
             keep = keep.filter { it in lists && ext(it) == "m3u" || it.file.lowercase() !in named }
         }
     }
     // Same game, same console, different file type: keep the best one.
-    fun rank(g: Game) = PREFERRED.indexOf(ext(g)).let { if (it < 0) PREFERRED.size else it }
-    return keep.groupBy { it.system.id + "/" + normalise(it.title) }.values.map { same -> same.minBy { rank(it) } }
+    fun rank(g: RomEntry) = PREFERRED.indexOf(ext(g)).let { if (it < 0) PREFERRED.size else it }
+    return keep.groupBy { it.systemId + "/" + normalise(it.title) }.values.map { same -> same.minBy { rank(it) } }
 }
 
 /** File names listed in a .cue ("FILE "x.bin" BINARY"), .gdi ("1 0 4 2352 track01.bin 0") or .m3u. */
-private fun filesNamedIn(text: String): List<String> = text.lineSequence().mapNotNull { raw ->
+internal fun filesNamedIn(text: String): List<String> = text.lineSequence().mapNotNull { raw ->
     val line = raw.trim()
     if (line.isEmpty() || line.startsWith("#")) return@mapNotNull null
     val name = QUOTED.find(line)?.groupValues?.get(1)
@@ -189,9 +202,20 @@ private fun readSmallText(context: Context, uri: Uri): String? = runCatching {
     }
 }.getOrNull()
 
-private fun organise(games: List<Game>): Library = games.groupBy { it.system }
-    .mapValues { (_, list) -> list.sortedBy { GameNames.sortKey(it.title) } }
-    .toSortedMap(compareBy { SYSTEMS.indexOf(it) })
+private fun organise(games: List<Game>): Library {
+    val entries = games.map { RomEntry(it.title, it.file, it.system.id) }
+    val byEntry = games.associateBy { RomEntry(it.title, it.file, it.system.id) }
+    val systems = SYSTEMS.associateBy { it.id }
+    return organiseEntries(entries).entries.associate { (id, list) ->
+        systems.getValue(id) to list.mapNotNull { byEntry[it] }
+    }
+}
+
+/** Groups plain entries by system id, systems in screen order, games in title order. */
+internal fun organiseEntries(entries: List<RomEntry>): Map<String, List<RomEntry>> =
+    entries.groupBy { it.systemId }
+        .mapValues { (_, list) -> list.sortedBy { GameNames.sortKey(it.title) } }
+        .toSortedMap(compareBy { id -> SYSTEMS.indexOfFirst { it.id == id } })
 
 /** True if Android still lets us read the folder the user picked before. */
 fun canStillRead(context: Context, folder: Uri): Boolean =
@@ -225,10 +249,10 @@ fun loadLibrary(context: Context): Library {
 private val ARCHIVES = setOf("zip", "7z")
 
 /** True if a file with ending [ext] can be a game for [s] when it sits in that system's folder. */
-private fun fits(s: GameSystem, ext: String) = ext in s.extensions || ext in s.inFolder || ext in ARCHIVES
+internal fun fits(s: GameSystem, ext: String) = ext in s.extensions || ext in s.inFolder || ext in ARCHIVES
 
 /** Folder names people commonly use for each system (compared without spaces or punctuation). */
-private val FOLDER_NAMES = mapOf(
+internal val FOLDER_NAMES = mapOf(
     "gb" to listOf("gb", "gameboy"),
     "gbc" to listOf("gbc", "gameboycolor"),
     "gba" to listOf("gba", "gameboyadvance"),
@@ -281,14 +305,14 @@ private val FOLDER_NAMES = mapOf(
 )
 
 /** "Sega - Game Gear", "game_gear", "GameGear" all become "segagamegear"/"gamegear". */
-private fun normalise(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+internal fun normalise(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
 private val MAKERS = listOf("nintendo", "sega", "sony", "nec", "snk", "atari", "bandai", "microsoft", "commodore", "panasonic")
 
 /** Words people add to folder names ("SNES ROMs", "PS2 Games", "Roms - GBA") that don't name a console. */
 private val FILLER_WORDS = listOf("roms", "rom", "games", "game", "isos", "iso", "collection", "files", "library")
 
-private fun systemFromText(text: String): GameSystem? {
+internal fun systemFromText(text: String): GameSystem? {
     matchSystem(normalise(text))?.let { return it }
     // Leave out notes in brackets, so "Sega CD (USA)" or "PS2 [ISOs]" still match.
     val plain = text.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
@@ -309,7 +333,7 @@ private fun matchSystem(t: String): GameSystem? {
 }
 
 /** Reads tags like "Contra 4 # NDS" or "Contra 4 (NDS)" or "[GBA]". */
-private fun systemFromTag(name: String): GameSystem? {
+internal fun systemFromTag(name: String): GameSystem? {
     val tag = Regex("""(?:#\s*|[(\[])\s*([A-Za-z0-9 ]+?)\s*[)\]]?\s*$""").find(name)
         ?.groupValues?.get(1) ?: return null
     return systemFromText(tag)

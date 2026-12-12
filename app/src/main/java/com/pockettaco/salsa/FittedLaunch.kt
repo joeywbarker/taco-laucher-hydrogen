@@ -157,6 +157,15 @@ val NATIVE_RES: Map<String, Pair<Int, Int>> = mapOf(
     "nds" to (256 to 384),
 )
 
+/** A rectangle in plain numbers, so placement maths can be unit tested without Android. */
+data class FloatRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+}
+
+/** A window rectangle in whole pixels, in plain numbers for unit tests. */
+data class WindowBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
 /**
  * Where RetroArch draws the game inside [region] (pixels), as set in Setup → Game picture.
  * [position] 0 puts it at the top of the region, 1 at the bottom (on the Taco Line).
@@ -167,8 +176,20 @@ fun pictureInRegion(
     region: android.graphics.RectF, position: Float, mode: String, pixelScale: Int,
     shape: Float, native: Pair<Int, Int>?,
 ): android.graphics.RectF {
-    val rw = region.width()
-    val rh = region.height()
+    val r = pictureInRegion(
+        FloatRect(region.left, region.top, region.right, region.bottom),
+        position, mode, pixelScale, shape, native,
+    )
+    return android.graphics.RectF(r.left, r.top, r.right, r.bottom)
+}
+
+/** The pure maths behind [pictureInRegion]. */
+fun pictureInRegion(
+    region: FloatRect, position: Float, mode: String, pixelScale: Int,
+    shape: Float, native: Pair<Int, Int>?,
+): FloatRect {
+    val rw = region.width
+    val rh = region.height
     var pw: Float
     var ph: Float
     if (mode == "stretch") {
@@ -182,7 +203,7 @@ fun pictureInRegion(
     }
     val left = region.left + (rw - pw) / 2f
     val top = region.top + (rh - ph) * position.coerceIn(0f, 1f)
-    return android.graphics.RectF(left, top, left + pw, top + ph)
+    return FloatRect(left, top, left + pw, top + ph)
 }
 
 /**
@@ -198,11 +219,23 @@ fun gameWindowRect(
     covered: Float, autoFit: Boolean, heightShare: Float, position: Float,
     width: Int, height: Int, shape: Float?,
 ): Rect {
+    val b = gameWindowBounds(covered, autoFit, heightShare, position, width, height, shape)
+    return Rect(b.left, b.top, b.right, b.bottom)
+}
+
+/**
+ * The pure maths behind [gameWindowRect]. The bottom edge never goes past the space
+ * above the Taco: bottom is at most height times (1 minus covered).
+ */
+fun gameWindowBounds(
+    covered: Float, autoFit: Boolean, heightShare: Float, position: Float,
+    width: Int, height: Int, shape: Float?,
+): WindowBounds {
     val available = height * (1f - covered)
     val wanted = if (autoFit && shape != null) width / shape else height * heightShare
     val h = wanted.coerceAtMost(available)
-    val top = ((available - h) * position).toInt()
-    return Rect(0, top, width, top + h.toInt())
+    val top = ((available - h) * position.coerceIn(0f, 1f)).toInt()
+    return WindowBounds(0, top, width, top + h.toInt())
 }
 
 private fun closeLeftoverEmulator(activity: MainActivity, intent: Intent) {

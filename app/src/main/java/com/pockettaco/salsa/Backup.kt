@@ -49,7 +49,7 @@ object Backup {
                 when {
                     e.isDirectory -> Unit
                     e.name == MARK -> prefs = JSONObject(zip.readBytes().decodeToString())
-                    e.name.startsWith("files/") && !e.name.contains("..") -> files[e.name.removePrefix("files/")] = zip.readBytes()
+                    isSafeBackupEntry(e.name) -> files[e.name.removePrefix("files/")] = zip.readBytes()
                 }
             }
         }
@@ -57,15 +57,14 @@ object Backup {
         PREFS.forEach { name ->
             val data = saved.optJSONObject(name) ?: return@forEach
             val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-            data.keys().forEach { k ->
-                val v = data.getJSONObject(k)
-                when (v.getString("t")) {
-                    "b" -> edit.putBoolean(k, v.getBoolean("v"))
-                    "i" -> edit.putInt(k, v.getInt("v"))
-                    "l" -> edit.putLong(k, v.getLong("v"))
-                    "f" -> edit.putFloat(k, v.getDouble("v").toFloat())
-                    "s" -> edit.putString(k, v.getString("v"))
-                    "ss" -> edit.putStringSet(k, v.getJSONArray("v").let { a -> (0 until a.length()).map(a::getString).toSet() })
+            prefsFromJson(data).forEach { (k, v) ->
+                when (v) {
+                    is Boolean -> edit.putBoolean(k, v)
+                    is Int -> edit.putInt(k, v)
+                    is Long -> edit.putLong(k, v)
+                    is Float -> edit.putFloat(k, v)
+                    is String -> edit.putString(k, v)
+                    is Set<*> -> edit.putStringSet(k, v.map { it.toString() }.toSet())
                 }
             }
             edit.putBoolean("setupDone", true)
@@ -88,7 +87,36 @@ object Backup {
         Runtime.getRuntime().exit(0)
     }
 
-    private fun prefsToJson(all: Map<String, *>): JSONObject = JSONObject().apply {
+    /** True if a zip entry is one of our saved files and cannot escape the app folder. */
+    internal fun isSafeBackupEntry(name: String): Boolean {
+        if (!name.startsWith("files/")) return false
+        val rest = name.removePrefix("files/")
+        if (rest.isBlank() || rest.startsWith("/")) return false
+        return rest.split('/').none { it == ".." || it.isEmpty() }
+    }
+
+    /** The inverse of [prefsToJson]. Entries with an unknown type tag are skipped. */
+    internal fun prefsFromJson(data: JSONObject): Map<String, Any> {
+        val out = mutableMapOf<String, Any>()
+        data.keys().forEach { k ->
+            val v = runCatching { data.getJSONObject(k) }.getOrNull() ?: return@forEach
+            val value: Any? = runCatching {
+                when (v.getString("t")) {
+                    "b" -> v.getBoolean("v")
+                    "i" -> v.getInt("v")
+                    "l" -> v.getLong("v")
+                    "f" -> v.getDouble("v").toFloat()
+                    "s" -> v.getString("v")
+                    "ss" -> v.getJSONArray("v").let { a -> (0 until a.length()).map(a::getString).toSet() }
+                    else -> null
+                }
+            }.getOrNull()
+            if (value != null) out[k] = value
+        }
+        return out
+    }
+
+    internal fun prefsToJson(all: Map<String, *>): JSONObject = JSONObject().apply {
         all.forEach { (k, v) ->
             val entry = when (v) {
                 is Boolean -> JSONObject().put("t", "b").put("v", v)
