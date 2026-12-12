@@ -132,7 +132,7 @@ private fun Pressable(
 @Composable
 private fun Cover(game: Game, modifier: Modifier, letterColor: Color) {
     val art = rememberBoxArt(LocalContext.current, game)
-    val image: ImageBitmap? = art ?: Custom.icon(game.system.id)
+    val image: ImageBitmap? = art
     Box(modifier, contentAlignment = Alignment.Center) {
         if (image != null) Image(image, null, contentScale = if (art != null) ContentScale.Crop else ContentScale.Fit,
             modifier = Modifier.fillMaxSize().padding(if (art != null) 0.dp else 10.dp))

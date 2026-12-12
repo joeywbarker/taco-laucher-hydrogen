@@ -168,7 +168,7 @@ fun GameSearchScreen(
                         look = look,
                         tile = look.short,
                         focusRequester = if (game == hits.firstOrNull() && !typing) firstResultFocus else null,
-                        image = art ?: Custom.icon(game.system.id),
+                        image = art,
                         onLongClick = { onMenu(game) },
                     ) { onPlay(game) }
                 }

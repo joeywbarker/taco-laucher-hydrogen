@@ -705,7 +705,7 @@ private fun ConsoleTile(
                 Text("▶", color = Gold.Main, fontSize = 13.sp)
             }
         } else {
-            val pic = if (logo) Custom.logo(id) ?: Custom.icon(id) else Custom.icon(id) ?: Custom.logo(id)
+            val pic = if (logo) Custom.logo(id) else Custom.icon(id)
             val h = if (!showName) 52.dp else if (logo) 30.dp else 40.dp
             if (pic != null) Image(pic, null, contentScale = ContentScale.Fit, modifier = Modifier.height(h).fillMaxWidth())
             else Text(lookFor(id).short, color = if (selected) Gold.Bright else Gold.Main, fontSize = 16.sp,

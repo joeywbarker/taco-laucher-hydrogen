@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -354,17 +355,13 @@ fun SettingsScreen(
                 SettingsGroup("Home Screen & Consoles") {
                     HomeLookSection(activity) { showProDialog = true }
                     val picSummary = if (com.pockettaco.salsa.Custom.slideshow) {
-                        "Slideshow on (${com.pockettaco.salsa.Custom.slideMillis / 1000.0}s) · customize pictures & order"
+                        "Slideshow on (${com.pockettaco.salsa.Custom.slideMillis / 1000.0}s) · logos, controllers, console pictures"
                     } else {
-                        "Slideshow off · customize pictures & order"
+                        "Slideshow off · logos, controllers, console pictures"
                     }
-                    GameCard("Console pictures", picSummary, SETTINGS_LOOK, tile = "🖼", subtitleLines = 2) { page = "pictures" }
-                    SettingSwitch("Console logos on small icons",
-                        "Shows each console's logo on the small icons (Small view, list and side bar). " +
-                            "The big pictures still show the console. Your own pictures always win.",
-                        com.pockettaco.salsa.Custom.smallLogos) { com.pockettaco.salsa.Custom.smallLogos = it }
+                    GameCard("Artwork for each console", picSummary, SETTINGS_LOOK, tile = "🖼", subtitleLines = 2) { page = "pictures" }
                 }
-                SettingsGroup("Game Lists & Box Art") {
+                SettingsGroup("Artwork") {
                     BoxArtSection(activity)
                     SettingsDivider()
                     GameNamesSection(activity)
@@ -866,69 +863,117 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     }
 }
 
-/** Cover pictures for games, downloaded as they show up or scraped across your whole library. */
+/**
+ * Artwork: nothing ships with the app and nothing downloads on its own.
+ * Scraping is opt-in here, for the user's own library only, into separate
+ * box art, title screen and screenshot slots.
+ */
 @Composable
 private fun BoxArtSection(activity: MainActivity) {
     val st = activity.settings
     val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf(st.boxArt) }
-    var snap by remember { mutableStateOf(st.boxArtSnapFallback) }
     var crop by remember { mutableStateOf(st.boxArtCrop) }
-    var cleared by remember { mutableStateOf(false) }
+    var wantBox by remember { mutableStateOf(true) }
+    var wantTitle by remember { mutableStateOf(false) }
+    var wantSnap by remember { mutableStateOf(false) }
+    var library by remember { mutableStateOf<List<com.pockettaco.salsa.Game>?>(null) }
+    var checking by remember { mutableStateOf(false) }
     var scraping by remember { mutableStateOf(false) }
+    var scrapeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    SettingSwitch("Show box art",
-        "Shows each game's cover picture in your game lists. Each one downloads the first time it's needed, then " +
-            "stays on your phone. Works best when game files have their full names, like \"Pokemon - Crystal Version (USA)\". " +
-            "Not available for Arcade.",
+    var report by remember { mutableStateOf<com.pockettaco.salsa.ScrapeReport?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    SettingSwitch("Show game artwork",
+        "Shows box art you have scraped or picked in your game lists. Nothing downloads by itself: " +
+            "artwork only arrives when you scrape below or pick a cover for a game.",
         on, Applies.NOW) { on = it; st.boxArt = it }
     if (on) {
-        SettingSwitch("Use screenshot when cover is missing",
-            "Falls back to a gameplay screenshot from libretro-thumbnails if no box cover is found.",
-            snap, Applies.NOW) { snap = it; st.boxArtSnapFallback = it }
         SettingSwitch("Fill grid tiles with cover art",
             "Crops game covers to fill square Grid view tiles edge-to-edge instead of fitting inside with borders.",
             crop, Applies.NOW) { crop = it; st.boxArtCrop = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                enabled = !scraping,
-                onClick = {
-                    scraping = true
-                    cleared = false
-                    scope.launch {
-                        val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            loadLibrary(activity).values.flatten()
-                        }
-                        com.pockettaco.salsa.BoxArt.scrapeLibrary(all, snap) { done, total ->
+        Text("Scrape my library", color = TextBright, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Downloads from libretro-thumbnails, only for games in your library. Box art, title screens " +
+            "and screenshots are separate slots and never stand in for each other.",
+            color = TextDim, fontSize = 12.sp)
+        SettingSwitch("Box art", "The game cover", wantBox, Applies.NOW) { wantBox = it }
+        SettingSwitch("Title screens", "The picture at the start of the game", wantTitle, Applies.NOW) { wantTitle = it }
+        SettingSwitch("Screenshots", "A picture of the game being played", wantSnap, Applies.NOW) { wantSnap = it }
+        val slots = buildSet {
+            if (wantBox) add(com.pockettaco.salsa.ArtSlot.BOXART)
+            if (wantTitle) add(com.pockettaco.salsa.ArtSlot.TITLE)
+            if (wantSnap) add(com.pockettaco.salsa.ArtSlot.SNAP)
+        }
+        val games = library
+        if (games == null) {
+            OutlinedButton(enabled = !checking, onClick = {
+                checking = true
+                scope.launch {
+                    library = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        loadLibrary(activity).values.flatten()
+                    }
+                    checking = false
+                }
+            }) { Text(if (checking) "Checking your library…" else "Check my library") }
+        } else {
+            val systems = games.map { it.system.id }.distinct()
+            val supported = games.count { com.pockettaco.salsa.BoxArt.supports(it.system.id) }
+            Text("${games.size} games on ${systems.size} systems. $supported can be scraped" +
+                (if (supported < games.size) "; the rest have no libretro-thumbnails collection." else "."),
+                color = TextDim, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !scraping && slots.isNotEmpty(), onClick = {
+                    scraping = true; report = null; note = null; progress = null
+                    scrapeJob = scope.launch {
+                        report = com.pockettaco.salsa.BoxArt.scrapeLibrary(games, slots) { done, total ->
                             progress = done to total
                         }
                         scraping = false
                     }
-                },
-            ) {
-                Text(
-                    progress?.let { (d, t) ->
-                        if (scraping) "Downloading $d / $t…"
-                        else if (t == 0) "✓ All covers downloaded"
-                        else "✓ Checked $t games"
-                    } ?: "Download missing box art",
-                )
+                }) {
+                    Text(progress?.let { (d, t) -> if (scraping) "Scraping $d / $t…" else "Scrape again" }
+                        ?: "Scrape ${games.size * slots.size} pictures")
+                }
+                if (scraping) OutlinedButton(onClick = { scrapeJob?.cancel() }) { Text("Cancel") }
             }
-            OutlinedButton(
-                enabled = !scraping,
-                onClick = { com.pockettaco.salsa.BoxArt.clear(); cleared = true; progress = null },
-            ) {
-                Text(if (cleared) "✓ Cleared" else "Clear & re-download")
-            }
-        }
-        if (scraping) {
-            progress?.let { (d, t) ->
+            if (scraping) progress?.let { (d, t) ->
                 if (t > 0) LinearProgressIndicator(
                     progress = { (d.toFloat() / t).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
+            report?.let { r ->
+                Text((if (r.cancelled) "Scrape cancelled. " else "Scrape finished. ") +
+                    "Found ${r.found}, missing ${r.missing}, skipped ${r.skipped}" +
+                    (if (r.unsupported > 0) ", no collection for ${r.unsupported}" else "") + ".",
+                    color = Color(0xFF8FD3FF), fontSize = 13.sp)
+            }
+            // Per-system slot status for the systems actually in the library.
+            Text("Artwork by system", color = TextBright, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            for (id in systems.sorted()) {
+                val name = com.pockettaco.salsa.SYSTEMS.firstOrNull { it.id == id }
+                    ?.let { com.pockettaco.salsa.systemName(it) } ?: id
+                val counts = com.pockettaco.salsa.ArtSlot.scrapable.joinToString(" · ") { slot ->
+                    "${slot.label} ${com.pockettaco.salsa.Artwork.countFor(slot, id)}"
+                }
+                val logo = if (com.pockettaco.salsa.Custom.hasSystemArt(com.pockettaco.salsa.ArtSlot.SYSTEM_LOGO, id)) "logo ✓" else "no logo"
+                val pad = if (com.pockettaco.salsa.Custom.hasSystemArt(com.pockettaco.salsa.ArtSlot.CONTROLLER, id)) "controller ✓" else "no controller"
+                Text("$name: $counts · $logo · $pad", color = TextDim, fontSize = 12.sp)
+            }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !scraping, onClick = {
+                val n = com.pockettaco.salsa.Artwork.clearMissMarkers()
+                note = if (n == 0) "No missing pictures were being remembered."
+                    else "Forgot $n missing pictures. Scrape again to retry them."
+            }) { Text("Retry missing") }
+            OutlinedButton(enabled = !scraping, onClick = {
+                com.pockettaco.salsa.BoxArt.clear(); report = null; progress = null
+                note = "All scraped game artwork cleared. Logos and pictures you picked are kept."
+            }) { Text("Clear all game art") }
+        }
+        if (note != null) Text(note!!, color = Color(0xFF8FD3FF), fontSize = 13.sp)
     }
 }
 
@@ -1142,7 +1187,7 @@ private fun AboutSection(activity: MainActivity) {
         }) { Text("Privacy Policy") }
     }
     Text("Taco Launcher is an independent, fan-made app. It is not affiliated with, endorsed by, or sponsored by GameSir, the makers of the Pocket Taco, RetroArch / Libretro, or any other company. All product names and trademarks belong to their respective owners and are used only to describe compatibility.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
-    Text("Console and controller pictures: Creative Commons artwork released for RetroArch by its artist.",
+    Text("Artwork: Taco Launcher ships none. Box art, title screens and screenshots come from libretro-thumbnails when you scrape your own library; logos and console and controller pictures are ones you pick.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Text("Screen look shaders & borders: unchanged from libretro/slang-shaders & glsl-shaders, Game Boy borders & shaders by Harlequin (GPL v3+); LCD Grid by cgwg (GPL); CRT-Geom by cgwg, Themaister & DOLLS (GPL); NTSC-Adaptive by Themaister & hunterk (GPL); GBC/GBA color by Pokefan531 & hunterk (public domain).",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)

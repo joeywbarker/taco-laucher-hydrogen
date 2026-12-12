@@ -617,7 +617,7 @@ private fun AllGamesList(
             items(favorites, key = { it.uri.toString() }) { game ->
                 val look = lookFor(game.system.id)
                 val star = if (emptyText != null && Custom.isFavorite(game)) "★ " else ""
-                val art = rememberBoxArt(activity, game) ?: Custom.icon(game.system.id)
+                val art = rememberBoxArt(activity, game)
                 val play = PlayTime.summary(activity, game)
                 val sub = if (play != null) "${systemName(game.system)} · $play" else systemName(game.system)
                 GameCard(star + game.label, sub, look, tile = look.short,
@@ -842,8 +842,7 @@ private fun GameMenu(
                 GameCard("Refresh cover picture", "Clears this game's saved cover and fetches it again",
                     SETTINGS_LOOK, tile = "↺") {
                     BoxArt.clearOne(game)
-                    scope.launch { BoxArt.fetch(game, activity.settings.boxArtSnapFallback) }
-                    Toast.makeText(activity, "Refreshing cover…", Toast.LENGTH_SHORT).show()
+                    scope.launch { BoxArt.fetchSlot(game, com.pockettaco.salsa.ArtSlot.BOXART) }
                     onClose()
                 }
             }
