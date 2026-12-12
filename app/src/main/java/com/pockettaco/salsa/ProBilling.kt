@@ -318,7 +318,7 @@ object ProBilling {
         if (hasPurchased) {
             setProUnlocked(true)
             if (notifySuccess) {
-                statusMessage = "✓ Taco Pro unlocked — thank you!"
+                statusMessage = "✓ Taco Pro unlocked, thank you!"
             }
             return true
         } else if (hasPending) {
