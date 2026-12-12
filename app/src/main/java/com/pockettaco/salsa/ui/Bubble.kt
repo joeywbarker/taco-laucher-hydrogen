@@ -16,7 +16,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,7 +38,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pockettaco.salsa.Custom
 import com.pockettaco.salsa.Feedback
+import com.pockettaco.salsa.Theme
 
 /**
  * A round, glossy icon. Grows and glows when the D-pad lands on it.
@@ -57,6 +62,8 @@ fun Bubble(
     /** Off when space is tight: the name then only shows at the top of the screen when selected. */
     showLabel: Boolean = true,
     highlight: Boolean = false,
+    wrapLeft: FocusRequester? = null,
+    wrapRight: FocusRequester? = null,
     onFocused: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -72,7 +79,7 @@ fun Bubble(
     Column(
         Modifier
             .padding(top = vPad + raise, bottom = vPad)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusWrap(focusRequester, left = wrapLeft, right = wrapRight)
             .onFocusChanged {
                 val newlyFocused = it.isFocused && !focused
                 focused = it.isFocused
@@ -137,6 +144,46 @@ fun Bubble(
 fun fitFont(text: String, width: Dp, max: Float, min: Float = 5f): Float =
     minOf(max, width.value / (text.length.coerceAtLeast(1) * 0.66f)).coerceAtLeast(min)
 
+/**
+ * How list rows, tiles and toolbar pills look in the selected theme set.
+ * Classic keeps each system's own colours; every other set paints rows in
+ * its own palette and shape, so opening a system never drops the theme.
+ */
+private class ListStyle(
+    val shape: Shape,
+    val focusedTop: Color, val focusedBottom: Color,
+    val tileTop: Color, val tileBottom: Color, val tileText: Color,
+    val titleFocused: Color, val subFocused: Color,
+    val borderFocused: Color, val borderIdle: Color, val cardIdle: Color,
+    val heading: FontFamily,
+)
+
+private fun listStyle(look: SystemLook): ListStyle {
+    val theme = Custom.theme
+    if (theme == Theme.CLASSIC) return ListStyle(
+        RoundedCornerShape(16.dp), look.top, look.bottom, look.top, look.bottom, Color.White,
+        TextBright, Color.White, Color.White, Color.White.copy(alpha = 0.08f),
+        Color.White.copy(alpha = 0.07f), FontFamily.Default)
+    val pal = paletteFor(theme)
+    val shape = when (theme) {
+        Theme.NEON -> CutCornerShape(10.dp)
+        Theme.COMIC -> RoundedCornerShape(6.dp)
+        Theme.VIDEO_STORE -> RoundedCornerShape(8.dp)
+        else -> RoundedCornerShape(14.dp)
+    }
+    // Focused row: the set's own light, bright enough to read as selected.
+    val (fTop, fBottom, title) = when (theme) {
+        Theme.NEON -> Triple(pal.main.copy(alpha = 0.85f), pal.line, Color.White)
+        Theme.VIDEO_STORE -> Triple(pal.main, pal.bright, pal.onMain)
+        Theme.COMIC -> Triple(pal.main, pal.bright, pal.onMain)
+        else -> Triple(pal.lit, pal.card, pal.bright)
+    }
+    return ListStyle(
+        shape, fTop, fBottom, pal.main, pal.bright, pal.onMain,
+        title, if (theme == Theme.GOLD) pal.dim else title.copy(alpha = 0.85f),
+        pal.bright, pal.line, pal.card.copy(alpha = 0.88f), pal.heading)
+}
+
 // Sizes used both to draw a bubble and to work out how big bubbles can be so they all fit.
 fun badgeFontFor(size: Dp): Float = (size.value * 0.16f).coerceIn(9f, 14f)
 fun badgeHeight(font: Float): Dp = (font * 1.3f + 4f).dp
@@ -200,7 +247,8 @@ fun GameCard(
     val mountedAt = remember { SystemClock.uptimeMillis() }
     val view = LocalView.current
     val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "s")
-    val shape = RoundedCornerShape(16.dp)
+    val style = listStyle(look)
+    val shape = style.shape
     Row(
         Modifier
             .fillMaxWidth()
@@ -217,11 +265,11 @@ fun GameCard(
             }
             .clip(shape)
             .background(
-                if (focused) Brush.horizontalGradient(listOf(look.top.copy(alpha = 0.9f), look.bottom.copy(alpha = 0.9f)))
-                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.04f)))
+                if (focused) Brush.horizontalGradient(listOf(style.focusedTop, style.focusedBottom))
+                else Brush.horizontalGradient(listOf(style.cardIdle, style.cardIdle.copy(alpha = 0.55f)))
             )
             .border(if (focused || highlight) 2.dp else 1.dp,
-                if (highlight) Color(0xFFFFD25A) else if (focused) (if (goldLook) Gold.Bright else Color.White) else Color.White.copy(alpha = 0.08f), shape)
+                if (highlight) Color(0xFFFFD25A) else if (focused) style.borderFocused else style.borderIdle, shape)
             .combinedClickable(
                 remember { MutableInteractionSource() }, indication = null,
                 onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
@@ -234,13 +282,13 @@ fun GameCard(
     ) {
         Box(
             Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
-                .background(Brush.linearGradient(listOf(look.top, look.bottom)))
-                .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
+                .background(Brush.linearGradient(listOf(style.tileTop, style.tileBottom)))
+                .border(1.dp, style.borderFocused.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) Image(image, contentDescription = title, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
-            else Text(tile, color = Color.White, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+            else Text(tile, color = style.tileText, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
                 // Shrunk to fit the tile on one line (2600 used to wrap and clip here).
                 fontSize = with(androidx.compose.ui.platform.LocalDensity.current) {
                     fitFont(tile, 34.dp, 18f, 8f).dp.toSp()
@@ -248,13 +296,14 @@ fun GameCard(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextBright, fontSize = 16.sp,
+            Text(title, color = if (focused) style.titleFocused else TextBright, fontSize = 16.sp,
+                fontFamily = style.heading,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = if (focused) Color.White else TextDim,
+            if (subtitle != null) Text(subtitle, color = if (focused) style.subFocused else TextDim,
                 fontSize = 12.sp, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
         }
-        if (focused) Text("▶", color = Color.White, fontSize = 14.sp)
+        if (focused) Text("▶", color = style.titleFocused, fontSize = 14.sp)
     }
 }
 
@@ -270,7 +319,8 @@ fun GameTile(
     val mountedAt = remember { SystemClock.uptimeMillis() }
     val view = LocalView.current
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "s")
-    val shape = RoundedCornerShape(14.dp)
+    val style = listStyle(look)
+    val shape = style.shape
     Column(
         Modifier
             .padding(6.dp)
@@ -295,8 +345,8 @@ fun GameTile(
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
-                .background(Brush.linearGradient(listOf(look.top, look.bottom)))
-                .border(if (focused) 3.dp else 1.dp, if (focused) (if (goldLook) Gold.Bright else Color.White) else Color.White.copy(alpha = 0.2f), shape),
+                .background(Brush.linearGradient(listOf(style.tileTop, style.tileBottom)))
+                .border(if (focused) 3.dp else 1.dp, if (focused) style.borderFocused else style.borderIdle, shape),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) Image(
@@ -306,7 +356,7 @@ fun GameTile(
                 modifier = if (cropCover) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(4.dp),
             )
             else Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                color = Color.White, fontWeight = FontWeight.Black, fontSize = 30.sp)
+                color = style.tileText, fontWeight = FontWeight.Black, fontSize = 30.sp)
         }
         Spacer(Modifier.height(4.dp))
         Text(title, color = if (focused) TextBright else TextDim, fontSize = 11.sp,
@@ -325,6 +375,7 @@ fun GameRow(
     var focused by remember { mutableStateOf(false) }
     val mountedAt = remember { SystemClock.uptimeMillis() }
     val view = LocalView.current
+    val style = listStyle(look)
     Row(
         Modifier
             .fillMaxWidth()
@@ -338,9 +389,10 @@ fun GameRow(
                     onFocused()
                 }
             }
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) Brush.horizontalGradient(listOf(look.top, look.bottom))
+            .clip(style.shape)
+            .background(if (focused) Brush.horizontalGradient(listOf(style.focusedTop, style.focusedBottom))
                 else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
+            .border(if (focused) 1.5.dp else 0.dp, if (focused) style.borderFocused else Color.Transparent, style.shape)
             .combinedClickable(
                 remember { MutableInteractionSource() }, indication = null,
                 onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
@@ -351,9 +403,9 @@ fun GameRow(
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(look.top))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(style.tileTop))
         Spacer(Modifier.width(10.dp))
-        Text(title, color = if (focused) Color.White else TextBright, fontSize = 14.sp,
+        Text(title, color = if (focused) style.titleFocused else TextBright, fontSize = 14.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
@@ -365,6 +417,7 @@ fun ToolbarButton(icon: String, label: String, look: SystemLook, focusRequester:
     var focused by remember { mutableStateOf(false) }
     val mountedAt = remember { SystemClock.uptimeMillis() }
     val view = LocalView.current
+    val style = listStyle(look)
     Row(
         Modifier
             .padding(end = 6.dp)
@@ -377,18 +430,18 @@ fun ToolbarButton(icon: String, label: String, look: SystemLook, focusRequester:
                 }
             }
             .clip(RoundedCornerShape(50))
-            .background(if (focused) Brush.horizontalGradient(listOf(look.top, look.bottom))
-                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))))
-            .border(1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.15f), RoundedCornerShape(50))
+            .background(if (focused) Brush.horizontalGradient(listOf(style.focusedTop, style.focusedBottom))
+                else Brush.horizontalGradient(listOf(style.cardIdle, style.cardIdle)))
+            .border(1.dp, if (focused) style.borderFocused else style.borderIdle, RoundedCornerShape(50))
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 Feedback.confirm(view); onClick()
             }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, color = Color.White, fontSize = 13.sp)
+        Text(icon, color = if (focused) style.titleFocused else style.tileTop, fontSize = 13.sp)
         Spacer(Modifier.width(6.dp))
-        Text(label, color = if (focused) Color.White else TextBright, fontSize = 13.sp,
+        Text(label, color = if (focused) style.titleFocused else TextBright, fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }

@@ -71,6 +71,17 @@ enum class Theme(val label: String, val about: String, val views: List<HomeView>
         listOf(HomeView.LIST, HomeView.SMALL, HomeView.CAROUSEL)),
 }
 
+/**
+ * Focus wrapping on the home screen: moving past either end of a row (the
+ * action toolbar, a row of systems) comes back in at the other end, so the
+ * D-pad never hits a dead end. Returns -1 when there is nowhere to go.
+ */
+fun wrapFocusIndex(current: Int, count: Int, direction: Int): Int {
+    if (count <= 0) return -1
+    if (current !in 0 until count) return if (direction < 0) count - 1 else 0
+    return (current + direction).mod(count)
+}
+
 /** How a system's game list looks. Select on the controller steps through these. */
 enum class GameView(val label: String) { LIST("List"), GRID("Grid"), COMPACT("Compact") }
 

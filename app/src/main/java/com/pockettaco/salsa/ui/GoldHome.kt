@@ -454,10 +454,10 @@ fun GoldHome(
     }
     fun back(): Boolean {
         when (zone) {
-            Zone.SIDE -> return false
             Zone.PANEL -> { panel = null; zone = Zone.BAR }
             Zone.BAR -> zone = from
-            else -> zone = Zone.SIDE
+            // B on home lands on the icon bar, first button.
+            else -> { from = zone; zone = Zone.BAR; barIdx = 0 }
         }
         return true
     }
@@ -480,6 +480,10 @@ fun GoldHome(
         }
     }
     SideEffect { TouchControls.homePanelOpen.value = zone == Zone.PANEL }
+    // This screen draws its own cursor, so real focus must stay on its root:
+    // after a touch (say on a hint pill) A and the D-pad would otherwise go
+    // to whatever was tapped and the bar buttons would look dead.
+    LaunchedEffect(zone, barIdx, panel) { runCatching { first.requestFocus() } }
 
     val tapSide: (Int) -> Unit = { i ->
         if (zone == Zone.SIDE && sideIdx == i) press("a") else { if (sideIdx != i) setSide(i); zone = Zone.SIDE; panel = null }
@@ -638,6 +642,7 @@ fun GoldHome(
                         val showTip = !barNamesAlways && (focused || (zone == Zone.PANEL && barIdx == i))
                         BarButton(icon, label, focused, showTip, barNamesAlways, hi,
                             Modifier.taps(onTap = {
+                                runCatching { first.requestFocus() }
                                 if (zone != Zone.BAR && zone != Zone.PANEL) from = zone
                                 if (zone == Zone.PANEL && barIdx == i) { panel = null; zone = Zone.BAR }
                                 else { barIdx = i; zone = Zone.BAR; panel = null; openBar(i) }
@@ -898,6 +903,10 @@ private fun SettingsPanel(
 @Composable
 private fun GoldPressable(
     modifier: Modifier = Modifier,
+    wrapUp: FocusRequester? = null,
+    wrapDown: FocusRequester? = null,
+    wrapLeft: FocusRequester? = null,
+    wrapRight: FocusRequester? = null,
     onFocus: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -907,6 +916,7 @@ private fun GoldPressable(
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(140), label = "goldPress")
     Box(
         modifier
+            .focusWrap(up = wrapUp, down = wrapDown, left = wrapLeft, right = wrapRight)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
             .combinedClickable(
@@ -934,13 +944,24 @@ private fun GoldHeader(subtitle: String) {
 }
 
 @Composable
-private fun GoldActions(a: HomeActions) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GoldAction("⌕", "Search", Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-        GoldAction("★", "Favorites", Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-        GoldAction("⚄", "Random", Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-        GoldAction("▦", "Apps", Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-        GoldAction("⚙", "Settings", Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+private fun GoldActions(a: HomeActions, toolbar: List<FocusRequester>? = null, up: FocusRequester? = a.first) {
+    val count = 6
+    val own = rememberFocusRequesters(count)
+    val reqs = toolbar ?: own
+    SideEffect { HomeToolbarFocus.first = reqs.firstOrNull() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        var idx = 0
+        fun mod(): Modifier {
+            val i = idx++
+            return Modifier.weight(1f).focusWrap(reqs[i], up = up,
+                left = reqs[wrapFocusIndex(i, count, -1)], right = reqs[wrapFocusIndex(i, count, 1)])
+        }
+        GoldAction("⌕", "Search", mod(), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        GoldAction("★", "Favorites", mod(), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        GoldAction("⚄", "Random", mod(), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        GoldAction("▦", "Apps", mod(), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        GoldAction("◐", "Themes", mod(), { a.onFocused(null, "Themes", "Pick a theme set") }, a.onOpenThemes)
+        GoldAction("⚙", "Settings", mod(), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
     }
 }
 
@@ -970,6 +991,7 @@ private fun GoldEmblem(id: String, size: Dp, logo: Boolean = false) {
 /** Gold grid: black tiles, gold hairlines, serif short names, quiet counts. */
 @Composable
 fun GoldGridHome(a: HomeActions) {
+    val toolbar = rememberFocusRequesters(6)
     var selectedId by remember {
         mutableStateOf(a.focusedId?.takeIf { id -> a.systems.any { it.first.id == id } } ?: a.systems.firstOrNull()?.first?.id)
     }
@@ -986,9 +1008,13 @@ fun GoldGridHome(a: HomeActions) {
                     }
                 }
             }
-            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { _, (system, games) ->
+            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
                 GoldPressable(
                     (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.92f),
+                    wrapUp = if (i < 3) toolbar[i % toolbar.size] else null,
+                    wrapDown = if (i >= a.systems.size - 3) toolbar[i % 3] else null,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -1004,7 +1030,7 @@ fun GoldGridHome(a: HomeActions) {
                 }
             }
         }
-        GoldActions(a)
+        GoldActions(a, toolbar)
     }
 }
 
@@ -1022,6 +1048,7 @@ private fun GoldTile(lit: Boolean, content: @Composable ColumnScope.() -> Unit) 
 /** Vault showcase: one console held in a double gold ring, elegant centred type, quiet selectors. */
 @Composable
 fun GoldVaultHome(a: HomeActions) {
+    val toolbar = rememberFocusRequesters(6)
     var selectedId by remember {
         mutableStateOf(a.focusedId?.takeIf { id -> a.systems.any { it.first.id == id } } ?: a.systems.firstOrNull()?.first?.id)
     }
@@ -1043,10 +1070,12 @@ fun GoldVaultHome(a: HomeActions) {
                             .border(1.dp, Gold.Main, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
                 }
             }
-            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { _, (system, games) ->
+            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
                 val isSel = system.id == selected?.first?.id
                 GoldPressable(
                     if (isSel) Modifier.focusRequester(a.first) else Modifier,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -1105,6 +1134,6 @@ fun GoldVaultHome(a: HomeActions) {
                 }
             }
         } else Spacer(Modifier.weight(1f))
-        GoldActions(a)
+        GoldActions(a, toolbar)
     }
 }

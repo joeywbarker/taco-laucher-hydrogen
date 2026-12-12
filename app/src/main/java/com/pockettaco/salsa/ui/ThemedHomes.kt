@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -77,6 +78,7 @@ class HomeActions(
     val onOpenSettings: () -> Unit,
     val onPickFolder: () -> Unit,
     val onSearch: () -> Unit,
+    val onOpenThemes: () -> Unit = {},
 )
 
 // ---------------------------------------------------------------- shared bits
@@ -112,6 +114,10 @@ private fun gamesFor(system: GameSystem?, games: List<Game>, limit: Int): List<G
 @Composable
 private fun Pressable(
     modifier: Modifier = Modifier,
+    wrapUp: FocusRequester? = null,
+    wrapDown: FocusRequester? = null,
+    wrapLeft: FocusRequester? = null,
+    wrapRight: FocusRequester? = null,
     onFocus: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -121,6 +127,7 @@ private fun Pressable(
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, tween(140), label = "press")
     Box(
         modifier
+            .focusWrap(up = wrapUp, down = wrapDown, left = wrapLeft, right = wrapRight)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
             .combinedClickable(
@@ -145,7 +152,8 @@ private fun ConsolePic(id: String, size: Dp, fallback: Color, logo: Boolean = fa
     // Small spots (tickets, comic buttons) use the console's logo when there is one.
     val icon = if (logo) Custom.smallIcon(id) else Custom.icon(id)
     if (icon != null) Image(icon, null, contentScale = ContentScale.Fit, modifier = Modifier.size(size))
-    else Text(lookFor(id).short, color = fallback, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Black, maxLines = 1)
+    else Text(lookFor(id).short, color = fallback, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+        fontSize = with(LocalDensity.current) { fitFont(lookFor(id).short, size * 0.92f, size.value * 0.36f, 7f).dp.toSp() })
 }
 
 /** Keeps the selected console in view and in sync with the home screen's "selected" state. */
@@ -168,6 +176,7 @@ private object Neon {
 @Composable
 fun NeonHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6 + if (a.lastPlayed != null) 1 else 0)
     val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
     Column(Modifier.fillMaxSize().background(Neon.Bg).drawBehind {
         // Pink haze up top, cyan haze low down, and a perspective grid floor.
@@ -207,14 +216,20 @@ fun NeonHome(a: HomeActions) {
                 val color = Neon.ring[i % Neon.ring.size]
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
                     NeonRing(color, f || isSel, if (isSel) 104.dp else 84.dp) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(systemName(system).uppercase(), style = neonText(if (f) Color.White else color, 8.sp),
-                                maxLines = 2, textAlign = TextAlign.Center, lineHeight = 9.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp))
+                            Text(systemName(system).uppercase(), maxLines = 1, softWrap = false,
+                                style = neonText(if (f) Color.White else color,
+                                    with(LocalDensity.current) {
+                                        fitFont(systemName(system), (if (isSel) 104.dp else 84.dp) * 0.74f, 8f, 5f).dp.toSp()
+                                    }),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp))
                             ConsolePic(system.id, if (isSel) 42.dp else 32.dp, color)
                             Text("${games.size}", color = Neon.Dim, fontSize = 8.sp)
                         }
@@ -247,15 +262,7 @@ fun NeonHome(a: HomeActions) {
                 }
             }
         }
-        // ---- Action buttons ----
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (a.lastPlayed != null) NeonButton("▶", "QUICK", "START", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
-            NeonButton("⤨", "RANDOM", "SURPRISE ME", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-            NeonButton("♡", "FAVORITES", "TOP PICKS", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-            NeonButton("⌕", "SEARCH", "FIND IT", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-            NeonButton("▦", "APPS", "LAUNCH", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-            NeonButton("⚙", "SETUP", "CONFIGURE", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
-        }
+        NeonActions(a, toolbar)
     }
 }
 
@@ -264,10 +271,12 @@ private fun NeonLabel(left: String, right: String, color: Color, onRight: (() ->
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(left, style = neonText(color, 11.sp, weight = FontWeight.Bold), letterSpacing = 2.sp)
         Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(1.dp).background(Brush.horizontalGradient(listOf(color, Color.Transparent))))
-        if (onRight != null) Pressable(onClick = onRight) { f ->
-            Text(right, color = if (f) Color.White else Neon.Dim, fontSize = 10.sp, letterSpacing = 1.5.sp,
-                modifier = Modifier.border(1.dp, if (f) color else Color.Transparent, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp))
-        } else Text(right, color = Neon.Dim, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        if (onRight != null) Pressable(Modifier.padding(end = 3.dp), onClick = onRight) { f ->
+            Text(right, color = if (f) Color.White else Neon.Dim, fontSize = 10.sp, letterSpacing = 1.sp,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.border(1.dp, if (f) color else Color.Transparent, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp))
+        } else Text(right, color = Neon.Dim, fontSize = 10.sp, letterSpacing = 1.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -313,6 +322,7 @@ private object Store {
 @Composable
 fun StoreHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6)
     val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
     Column(Modifier.fillMaxSize().background(Store.Teal).drawBehind {
         // Carpet stripes.
@@ -352,6 +362,8 @@ fun StoreHome(a: HomeActions) {
                 val isSel = system.id == selected?.first?.id
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -399,14 +411,7 @@ fun StoreHome(a: HomeActions) {
                 }
             }
         }
-        // ---- Quick actions ----
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StoreTile("🎬", "RANDOM", "TONIGHT'S PICK", Store.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-            StoreTile("🔍", "SEARCH", "FIND TITLES", Store.Yellow, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-            StoreTile("⭐", "FAVES", "STAFF PICKS", Store.Sky, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-            StoreTile("📼", "APPS", "OTHER STUFF", Color(0xFF8B5CF6), Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-            StoreTile("🛠", "SETTINGS", "BACK ROOM", Store.Lime, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
-        }
+        StoreActions(a, toolbar)
         // ---- Now playing counter ----
         val last = a.lastPlayed
         if (last != null) Pressable(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
@@ -498,6 +503,7 @@ private fun Modifier.comicPage(base: Color, dots: Color): Modifier = background(
 @Composable
 fun ComicHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(7 + if (a.lastPlayed != null) 1 else 0)
     val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
     Column(Modifier.fillMaxSize().comicPage(Comic.PurpleDeep, Comic.Violet.copy(alpha = 0.25f))) {
         // ---- Banner ----
@@ -538,6 +544,8 @@ fun ComicHome(a: HomeActions) {
                 val isSel = system.id == selected?.first?.id
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f -> ComicPill(Comic.pills[i % Comic.pills.size], f || isSel, system.id, systemName(system).uppercase()) }
@@ -578,19 +586,7 @@ fun ComicHome(a: HomeActions) {
                 }
             }
         }
-        // ---- Tab bar ----
-        val barShape = CutCornerShape(8.dp)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(barShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF5C6270), Color(0xFF2B2F38)))).border(2.dp, Comic.Steel, barShape)
-            .padding(vertical = 2.dp)) {
-            if (a.lastPlayed != null) ComicTab("▶", "PLAY", Comic.Yellow, { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
-            ComicTab("★", "FAVES", Comic.Teal, { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-            ComicTab("◷", "RECENT", Comic.Magenta, { a.onFocused(null, "🕘 Recent", "") }, a.onOpenRecent)
-            ComicTab("⚄", "RANDOM", Comic.Yellow, { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-            ComicTab("⌕", "SEARCH", Comic.Teal, { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-            ComicTab("▦", "TOOLS", Comic.Magenta, { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-            ComicTab("⚙", "SETTINGS", Comic.Violet, { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
-        }
+        ComicTabs(a, toolbar)
     }
 }
 
@@ -611,12 +607,13 @@ private fun ComicPill(color: Color, lit: Boolean, idOrIcon: String, name: String
 }
 
 @Composable
-private fun RowScope.ComicTab(icon: String, label: String, color: Color, onFocus: () -> Unit, onClick: () -> Unit) {
-    Pressable(Modifier.weight(1f), onFocus = onFocus, onClick = onClick) { f ->
+private fun RowScope.ComicTab(icon: String, label: String, color: Color, onFocus: () -> Unit, onClick: () -> Unit,
+                              modifier: Modifier = Modifier) {
+    Pressable(Modifier.weight(1f).then(modifier), onFocus = onFocus, onClick = onClick) { f ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (f) Color(0x33FFFFFF) else Color.Transparent)
             .padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(icon, style = punchText(color, 18.sp, Comic.Ink, false))
-            Text(label, color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(label, color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -651,14 +648,25 @@ private fun NeonTitle() {
 }
 
 @Composable
-private fun NeonActions(a: HomeActions) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (a.lastPlayed != null) NeonButton("▶", "QUICK", "START", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
-        NeonButton("⤨", "RANDOM", "SURPRISE ME", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-        NeonButton("♡", "FAVORITES", "TOP PICKS", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-        NeonButton("⌕", "SEARCH", "FIND IT", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-        NeonButton("▦", "APPS", "LAUNCH", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-        NeonButton("⚙", "SETUP", "CONFIGURE", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+private fun NeonActions(a: HomeActions, toolbar: List<FocusRequester>? = null, up: FocusRequester? = a.first) {
+    val count = 6 + if (a.lastPlayed != null) 1 else 0
+    val own = rememberFocusRequesters(count)
+    val reqs = toolbar ?: own
+    SideEffect { HomeToolbarFocus.first = reqs.firstOrNull() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        var idx = 0
+        fun mod(): Modifier {
+            val i = idx++
+            return Modifier.weight(1f).focusWrap(reqs[i], up = up,
+                left = reqs[wrapFocusIndex(i, count, -1)], right = reqs[wrapFocusIndex(i, count, 1)])
+        }
+        if (a.lastPlayed != null) NeonButton("▶", "QUICK", "START", Neon.Cyan, mod(), { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
+        NeonButton("⤨", "RANDOM", "SURPRISE ME", Neon.Pink, mod(), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        NeonButton("♡", "FAVORITES", "TOP PICKS", Neon.Cyan, mod(), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        NeonButton("⌕", "SEARCH", "FIND IT", Neon.Purple, mod(), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        NeonButton("▦", "APPS", "LAUNCH", Neon.Pink, mod(), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        NeonButton("◐", "THEMES", "PICK A SET", Neon.Cyan, mod(), { a.onFocused(null, "Themes", "Pick a theme set") }, a.onOpenThemes)
+        NeonButton("⚙", "SETUP", "CONFIGURE", Neon.Purple, mod(), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
     }
 }
 
@@ -666,9 +674,10 @@ private fun NeonActions(a: HomeActions) {
 @Composable
 fun NeonGridHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6 + if (a.lastPlayed != null) 1 else 0)
     Column(Modifier.fillMaxSize().neonBackdrop()) {
         NeonTitle()
-        NeonLabel("» SELECT CABINET", "${a.systems.size} SYSTEMS", Neon.Cyan)
+        NeonLabel("» SELECT SYSTEM", "${a.systems.size} SYSTEMS", Neon.Cyan)
         LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -687,6 +696,10 @@ fun NeonGridHome(a: HomeActions) {
                 val isSel = system.id == selectedId
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.82f),
+                    wrapUp = if (i < 3) toolbar[i % toolbar.size] else null,
+                    wrapDown = if (i >= a.systems.size - 3) toolbar[i % 3] else null,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -711,7 +724,7 @@ fun NeonGridHome(a: HomeActions) {
                 }
             }
         }
-        NeonActions(a)
+        NeonActions(a, toolbar)
     }
 }
 
@@ -719,6 +732,7 @@ fun NeonGridHome(a: HomeActions) {
 @Composable
 fun NeonListHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6 + if (a.lastPlayed != null) 1 else 0)
     Column(Modifier.fillMaxSize().neonBackdrop()) {
         NeonTitle()
         NeonLabel("» SELECT SYSTEM", "${a.systems.sumOf { it.second.size }} GAMES", Neon.Pink)
@@ -733,6 +747,10 @@ fun NeonListHome(a: HomeActions) {
                 val color = Neon.ring[i % Neon.ring.size]
                 Pressable(
                     if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier,
+                    wrapUp = if (i == 0) toolbar.first() else null,
+                    wrapDown = if (i == a.systems.lastIndex) toolbar.first() else null,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -740,7 +758,7 @@ fun NeonListHome(a: HomeActions) {
                 }
             }
         }
-        NeonActions(a)
+        NeonActions(a, toolbar)
     }
 }
 
@@ -800,13 +818,24 @@ private fun StoreSign(a: HomeActions) {
 }
 
 @Composable
-private fun StoreActions(a: HomeActions) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StoreTile("🎬", "RANDOM", "TONIGHT'S PICK", Store.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-        StoreTile("🔍", "SEARCH", "FIND TITLES", Store.Yellow, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-        StoreTile("⭐", "FAVES", "STAFF PICKS", Store.Sky, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-        StoreTile("📼", "APPS", "OTHER STUFF", Color(0xFF8B5CF6), Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-        StoreTile("🛠", "SETTINGS", "BACK ROOM", Store.Lime, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+private fun StoreActions(a: HomeActions, toolbar: List<FocusRequester>? = null, up: FocusRequester? = a.first) {
+    val count = 6
+    val own = rememberFocusRequesters(count)
+    val reqs = toolbar ?: own
+    SideEffect { HomeToolbarFocus.first = reqs.firstOrNull() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        var idx = 0
+        fun mod(): Modifier {
+            val i = idx++
+            return Modifier.weight(1f).focusWrap(reqs[i], up = up,
+                left = reqs[wrapFocusIndex(i, count, -1)], right = reqs[wrapFocusIndex(i, count, 1)])
+        }
+        StoreTile("🎬", "RANDOM", "TONIGHT'S PICK", Store.Pink, mod(), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        StoreTile("🔍", "SEARCH", "FIND TITLES", Store.Yellow, mod(), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        StoreTile("⭐", "FAVES", "STAFF PICKS", Store.Sky, mod(), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        StoreTile("📼", "APPS", "OTHER STUFF", Color(0xFF8B5CF6), mod(), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        StoreTile("◐", "THEMES", "NEW LOOK", Store.Sky, mod(), { a.onFocused(null, "Themes", "Pick a theme set") }, a.onOpenThemes)
+        StoreTile("🛠", "SETTINGS", "BACK ROOM", Store.Lime, mod(), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
     }
 }
 
@@ -842,6 +871,7 @@ private fun VhsBox(system: GameSystem, games: Int, band: Color, lit: Boolean) {
 @Composable
 fun StoreGridHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6)
     Column(Modifier.fillMaxSize().storeCarpet()) {
         StoreSign(a)
         Text("★ PICK A TAPE ★", style = punchText(Store.Yellow, 13.sp, Color.Black, false),
@@ -860,12 +890,16 @@ fun StoreGridHome(a: HomeActions) {
             gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
                 Pressable(
                     (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.68f),
+                    wrapUp = if (i < 3) toolbar[i % toolbar.size] else null,
+                    wrapDown = if (i >= a.systems.size - 3) toolbar[i % 3] else null,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f -> VhsBox(system, games.size, Store.tickets[i % Store.tickets.size], f) }
             }
         }
-        StoreActions(a)
+        StoreActions(a, toolbar)
     }
 }
 
@@ -873,6 +907,7 @@ fun StoreGridHome(a: HomeActions) {
 @Composable
 fun StoreCounterHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(6)
     val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
     Column(Modifier.fillMaxSize().storeCarpet()) {
         StoreSign(a)
@@ -887,6 +922,8 @@ fun StoreCounterHome(a: HomeActions) {
                 val isSel = system.id == selected?.first?.id
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f ->
@@ -949,7 +986,7 @@ fun StoreCounterHome(a: HomeActions) {
                 }
             }
         }
-        StoreActions(a)
+        StoreActions(a, toolbar)
         val last = a.lastPlayed
         if (last != null) Pressable(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
             onFocus = { a.onFocused(null, "▶ Quick Start", last.label) }, onClick = a.onLastPlayed) { f ->
@@ -1002,18 +1039,29 @@ private fun ComicBanner() {
 }
 
 @Composable
-private fun ComicTabs(a: HomeActions) {
+private fun ComicTabs(a: HomeActions, toolbar: List<FocusRequester>? = null, up: FocusRequester? = a.first) {
+    val count = 7 + if (a.lastPlayed != null) 1 else 0
+    val own = rememberFocusRequesters(count)
+    val reqs = toolbar ?: own
+    SideEffect { HomeToolbarFocus.first = reqs.firstOrNull() }
     val barShape = CutCornerShape(8.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(barShape)
         .background(Brush.verticalGradient(listOf(Color(0xFF5C6270), Color(0xFF2B2F38)))).border(2.dp, Comic.Steel, barShape)
         .padding(vertical = 2.dp)) {
-        if (a.lastPlayed != null) ComicTab("▶", "PLAY", Comic.Yellow, { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
-        ComicTab("★", "FAVES", Comic.Teal, { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
-        ComicTab("◷", "RECENT", Comic.Magenta, { a.onFocused(null, "🕘 Recent", "") }, a.onOpenRecent)
-        ComicTab("⚄", "RANDOM", Comic.Yellow, { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
-        ComicTab("⌕", "SEARCH", Comic.Teal, { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
-        ComicTab("▦", "TOOLS", Comic.Magenta, { a.onFocused(null, "Apps", "") }, a.onOpenApps)
-        ComicTab("⚙", "SETTINGS", Comic.Violet, { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+        var idx = 0
+        fun mod(): Modifier {
+            val i = idx++
+            return Modifier.focusWrap(reqs[i], up = up,
+                left = reqs[wrapFocusIndex(i, count, -1)], right = reqs[wrapFocusIndex(i, count, 1)])
+        }
+        if (a.lastPlayed != null) ComicTab("▶", "PLAY", Comic.Yellow, { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed, mod())
+        ComicTab("★", "FAVES", Comic.Teal, { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites, mod())
+        ComicTab("◷", "RECENT", Comic.Magenta, { a.onFocused(null, "🕘 Recent", "") }, a.onOpenRecent, mod())
+        ComicTab("⚄", "RANDOM", Comic.Yellow, { a.onFocused(null, "🎲 Random", "") }, a.onRandom, mod())
+        ComicTab("⌕", "SEARCH", Comic.Teal, { a.onFocused(null, "🔍 Search", "") }, a.onSearch, mod())
+        ComicTab("▦", "TOOLS", Comic.Magenta, { a.onFocused(null, "Apps", "") }, a.onOpenApps, mod())
+        ComicTab("◐", "THEMES", Comic.Yellow, { a.onFocused(null, "Themes", "Pick a theme set") }, a.onOpenThemes, mod())
+        ComicTab("⚙", "SETTINGS", Comic.Violet, { a.onFocused(null, "Settings", "") }, a.onOpenSettings, mod())
     }
 }
 
@@ -1047,6 +1095,7 @@ private fun ComicPanel(system: GameSystem, games: Int, color: Color, lit: Boolea
 @Composable
 fun ComicGridHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(7 + if (a.lastPlayed != null) 1 else 0)
     Column(Modifier.fillMaxSize().comicPage(Comic.PurpleDeep, Comic.Violet.copy(alpha = 0.25f))) {
         ComicBanner()
         Text("» PICK YOUR PANEL!", style = punchText(Color.White, 12.sp, Comic.Ink, false), letterSpacing = 1.sp,
@@ -1062,12 +1111,16 @@ fun ComicGridHome(a: HomeActions) {
             gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
                 Pressable(
                     (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.9f),
+                    wrapUp = if (i < 3) toolbar[i % toolbar.size] else null,
+                    wrapDown = if (i >= a.systems.size - 3) toolbar[i % 3] else null,
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f -> ComicPanel(system, games.size, Comic.pills[i % Comic.pills.size], f) }
             }
         }
-        ComicTabs(a)
+        ComicTabs(a, toolbar)
     }
 }
 
@@ -1075,6 +1128,7 @@ fun ComicGridHome(a: HomeActions) {
 @Composable
 fun ComicSplashHome(a: HomeActions) {
     var selectedId by rememberSelected(a)
+    val toolbar = rememberFocusRequesters(7 + if (a.lastPlayed != null) 1 else 0)
     val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
     Column(Modifier.fillMaxSize().comicPage(Comic.PurpleDeep, Comic.Violet.copy(alpha = 0.25f))) {
         ComicBanner()
@@ -1090,6 +1144,8 @@ fun ComicSplashHome(a: HomeActions) {
                 val isSel = system.id == selected?.first?.id
                 Pressable(
                     (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    wrapLeft = if (i == 0) toolbar.first() else null,
+                    wrapRight = if (i == a.systems.lastIndex) toolbar.last() else null,
                     onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
                     onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
                 ) { f -> ComicPill(Comic.pills[i % Comic.pills.size], f || isSel, system.id, systemName(system).uppercase()) }
@@ -1164,6 +1220,6 @@ fun ComicSplashHome(a: HomeActions) {
                 }
             }
         }
-        ComicTabs(a)
+        ComicTabs(a, toolbar)
     }
 }

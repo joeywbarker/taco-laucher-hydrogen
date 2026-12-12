@@ -74,6 +74,7 @@ fun GameBrowser(
     onRescan: () -> Unit = {},
 ) {
     var screen by remember { mutableStateOf(BrowserMemory.screen) }
+    var showThemes by remember { mutableStateOf(false) }
     var lastSystem by remember { mutableStateOf(BrowserMemory.lastSystem) }
     SideEffect { BrowserMemory.screen = screen; BrowserMemory.lastSystem = lastSystem }
     var accent by remember { mutableStateOf(Color(0xFF4B2FD6)) }
@@ -140,7 +141,8 @@ fun GameBrowser(
             when {
                 s is Screen.Games && (s.favorites || s.recent) -> { screen = Screen.Games(s.system); true }
                 s != Screen.Home -> { screen = Screen.Home; true }
-                else -> false
+                // B on home lands on the action toolbar, first button.
+                else -> HomeToolbarFocus.first?.let { runCatching { it.requestFocus() }; true } ?: false
             }
         }
         activity.onBackRequest = handler
@@ -174,14 +176,15 @@ fun GameBrowser(
                     },
                     onCancel = { askSetup = null },
                 )
-            } else AnimatedContent(
+            } else Box(Modifier.weight(1f)) {
+            AnimatedContent(
                 targetState = screen,
                 transitionSpec = {
                     val forward = targetState != Screen.Home
                     (slideInHorizontally { if (forward) it / 4 else -it / 4 } + fadeIn()) togetherWith
                         (slideOutHorizontally { if (forward) -it / 4 else it / 4 } + fadeOut())
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 label = "screen",
             ) { s ->
                 when (s) {
@@ -215,6 +218,7 @@ fun GameBrowser(
                         onPlayGame = { play(it) },
                         onSearch = { screen = Screen.Search() },
                         onGameMenu = { homeMenuFor = it },
+                        onOpenThemes = { showThemes = true },
                     )
                     is Screen.Games -> GamesList(activity, s.system, library[s.system].orEmpty(), emulators,
                         favoritesOnly = s.favorites, recentOnly = s.recent, onPlay = play, onRandom = playRandom,
@@ -257,6 +261,8 @@ fun GameBrowser(
                     }
                 }
             }
+            if (showThemes) ThemePickerPanel { showThemes = false }
+            }
             if (setupFor == null) HintBar(activity, browserHints(activity, screen))
         }
     }
@@ -274,8 +280,8 @@ private fun browserHints(activity: MainActivity, screen: Screen): List<Hint> {
         val panel = TouchControls.homePanelOpen.value
         if (touch) listOfNotNull(
             if (panel) Hint("B", "Close", TacoButton.B) else Hint("", "👆 Tap to open" + if (hold) " · hold for menu" else ""),
-            if (!panel) Hint("≡", "Menu", TacoButton.START) else null,
-            if (!panel) Hint("◫", "View", TacoButton.SELECT) else null,
+            if (!panel) Hint("≡", "Start: menu", TacoButton.START) else null,
+            if (!panel) Hint("◫", "Select: view", TacoButton.SELECT) else null,
         ) else listOfNotNull(
             Hint("A", "Open", TacoButton.A),
             if (panel) Hint("B", "Close", TacoButton.B) else null,
@@ -288,7 +294,7 @@ private fun browserHints(activity: MainActivity, screen: Screen): List<Hint> {
         if (touch) listOfNotNull(
             if (lists) Hint("", "👆 Tap to play" + if (hold) " · hold for menu" else "") else null,
             back,
-            if (screen is Screen.Games) Hint("◫", "View", TacoButton.SELECT) else null,
+            if (screen is Screen.Games) Hint("◫", "Select: view", TacoButton.SELECT) else null,
         ) else listOfNotNull(
             Hint("A", if (lists) "Play" else "Open", TacoButton.A),
             back,
@@ -443,14 +449,15 @@ private fun GamesList(
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(if (favoritesOnly) "★ Favorites" else if (recentOnly) "🕘 Recently played" else systemName(system),
-                    color = TextBright, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    color = if (goldLook) Gold.Main else TextBright, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = if (goldLook) Gold.Heading else androidx.compose.ui.text.font.FontFamily.Default, maxLines = 1)
                 Text(
                     if (favoritesOnly) "${systemName(system)} · ${list.size} favorites"
                     else if (recentOnly) "${systemName(system)} · last ${list.size} games, newest first"
                     else "${visibleGames.size} games · ${current?.name ?: "no emulator yet"}" +
                         (if (hiddenCount > 0) " · $hiddenCount hidden" else "") +
                         if (visibleGames.size > 12 && (sortMode == "az" || sortMode == "favorites")) " · L / R: jump A–Z" else "",
-                    color = TextDim, fontSize = 13.sp,
+                    color = if (goldLook) Gold.Dim else TextDim, fontSize = 13.sp, maxLines = 1,
                 )
             }
         }
@@ -597,8 +604,9 @@ private fun AllGamesList(
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-            Text(title, color = TextBright, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = TextDim, fontSize = 13.sp)
+            Text(title, color = if (goldLook) Gold.Main else TextBright, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                fontFamily = if (goldLook) Gold.Heading else androidx.compose.ui.text.font.FontFamily.Default, maxLines = 1)
+            Text(subtitle, color = if (goldLook) Gold.Dim else TextDim, fontSize = 13.sp, maxLines = 1)
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1155,6 +1163,54 @@ private fun GetEmulatorsList(activity: MainActivity, emulators: List<Emulator>, 
                 }
             }
             item("back") { GameCard("Back", "or press B", SETTINGS_LOOK, tile = "←", onClick = onBack) }
+        }
+    }
+}
+
+/**
+ * The theme picker, reachable from every theme set's toolbar. Pick a set,
+ * then a view inside it. Drawn inside the layout, so it never goes under
+ * the Taco Line, and painted in the current set's colours.
+ */
+@Composable
+private fun ThemePickerPanel(onClose: () -> Unit) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
+    val first = remember { FocusRequester() }
+    LaunchedEffect(FocusKick.count.intValue) { withFrameNanos { }; runCatching { first.requestFocus() } }
+    if (activity != null) DisposableEffect(activity) {
+        val previous = activity.onBackRequest
+        val handler: () -> Boolean = { onClose(); true }
+        activity.onBackRequest = handler
+        onDispose { if (activity.onBackRequest === handler) activity.onBackRequest = previous }
+    }
+    val pal = paletteFor(Custom.theme)
+    Column(
+        Modifier.fillMaxSize().background(pal.bg.copy(alpha = 0.97f)).padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text("Themes", color = pal.main, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = pal.heading)
+        Text("Pick a theme set. Select cycles the three views inside it.",
+            color = pal.dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
+            items(Theme.entries.toList(), key = { it.name }) { theme ->
+                val current = Custom.theme == theme
+                GameCard(theme.label + if (current) "  ✓" else "", theme.about, THEMES_LOOK, tile = "◐",
+                    focusRequester = if (current) first else null, subtitleLines = 2) {
+                    Custom.theme = theme
+                }
+                if (current) {
+                    theme.views.forEach { view ->
+                        val on = Custom.homeView == view
+                        Row(Modifier.fillMaxWidth().padding(start = 28.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                GameCard(view.label + if (on) "  ✓" else "", null, SETTINGS_LOOK, tile = "▦") {
+                                    Custom.homeView = view
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item("close") { GameCard("Close", null, SETTINGS_LOOK, tile = "✕", onClick = onClose) }
         }
     }
 }

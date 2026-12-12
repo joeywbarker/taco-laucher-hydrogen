@@ -85,12 +85,13 @@ fun GameSearchScreen(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (systemFilter == null) "Search all games" else "Search ${systemName(systemFilter)}",
-                    color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = if (goldLook) Gold.Main else TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    fontFamily = if (goldLook) Gold.Heading else androidx.compose.ui.text.font.FontFamily.Default,
                 )
                 Text(
                     if (words.isEmpty()) "${pool.size} games · type or browse below"
                     else "${hits.size} match${if (hits.size == 1) "" else "es"}",
-                    color = TextDim, fontSize = 12.sp,
+                    color = if (goldLook) Gold.Dim else TextDim, fontSize = 12.sp,
                 )
             }
         }
@@ -104,7 +105,7 @@ fun GameSearchScreen(
                 .background(Color.White.copy(alpha = 0.08f))
                 .border(
                     if (boxFocused || typing) 2.dp else 1.dp,
-                    if (boxFocused || typing) Color(0xFFFFD25A) else Color.White.copy(alpha = 0.2f),
+                    if (boxFocused || typing) (if (goldLook) Gold.Bright else Color(0xFFFFD25A)) else Color.White.copy(alpha = 0.2f),
                     RoundedCornerShape(12.dp),
                 )
                 .focusRequester(boxFocus)
