@@ -100,7 +100,7 @@ fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit
             scope.launch {
                 val err = withContext(Dispatchers.IO) { Custom.setSystemArt(activity, slot, id, uri) }
                 busy = false
-                note = err ?: "${slot.label} saved for $name."
+                note = err ?: "${slot.label} saved for $id."
             }
         }
     }
