@@ -280,7 +280,7 @@ private fun browserHints(activity: MainActivity, screen: Screen): List<Hint> {
             Hint("A", "Open", TacoButton.A),
             if (panel) Hint("B", "Close", TacoButton.B) else null,
             if (!panel) Hint("≡", "Start: menu", TacoButton.START) else null,
-            if (!panel && viewOk) Hint("◫", "Select: view", TacoButton.SELECT) else null,
+            if (!panel) Hint("◫", "Select: view", TacoButton.SELECT) else null,
         )
     } else {
         val lists = screen is Screen.Games || screen == Screen.Favorites || screen == Screen.Recent

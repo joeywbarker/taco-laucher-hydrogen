@@ -917,7 +917,7 @@ private fun GoldPressable(
 
 @Composable
 private fun GoldHeader(subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, top = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text("TACO", color = Gold.Main, fontFamily = Gold.Heading, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Spacer(Modifier.width(8.dp))
