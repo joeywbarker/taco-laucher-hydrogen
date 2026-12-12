@@ -13,9 +13,13 @@ android {
         minSdk = 29
         targetSdk = 35
         // GitHub passes in its build number so every build gets a new version (1.0.<number>).
+        // The +300 offset is from the Dec 2026 overhaul merge: the old taco-launcher repo
+        // shipped up to v1.0.272 while this code base was at v1.0.37, and Android refuses
+        // to install a lower version over a higher one. Offset keeps every update
+        // installable over either old build, settings intact. Do not remove it.
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-        versionCode = build
-        versionName = "1.0.$build"
+        versionCode = 300 + build
+        versionName = "1.0.${300 + build}"
     }
 
     // A fixed signing key kept in the repo. Without it, GitHub makes a new

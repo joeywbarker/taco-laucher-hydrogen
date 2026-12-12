@@ -34,8 +34,14 @@ screen with all your apps.
   - Select + R1 and Select + L1 save and load your spot;
   - one game runs at a time, with a "Still playing?" prompt.
 - **Per-system and per-game choices:** emulator, RetroArch core, screen layout and how names show.
+- **Five home screen themes:** Black & Gold (default), Neon Arcade, Video Store, Saturday Comics
+  and Classic, each with its own layout, plus console photos and logos.
+- **Find games fast:** search with the controller, favorites, last played, and lists that stay
+  where you left them when you back out.
 - **Settings for everything:** each option is explained and says when it takes effect.
 - **Backup & restore** for all your settings in one file.
+- **Free, no ads.** An optional one-time **Taco Pro** upgrade adds animated backdrops, retro
+  sound packs and a gold PRO badge. Nothing essential is locked behind it.
 
 ## What you need
 
@@ -49,7 +55,7 @@ screen with all your apps.
 ## Install
 
 1. On your phone, open the [latest release](../../releases/latest) and download the
-   `.apk` file under *Assets*. Its name includes the version, for example `TacoLauncher-v1.0.230.apk`.
+   `.apk` file under *Assets*. Its name includes the version, for example `TacoLauncher-v1.0.338.apk`.
 2. Open it. If Android asks, allow installing apps from your browser or files app.
    If Google Play Protect says it doesn't recognise the app, tap **More details → Install anyway**.
    That's normal for apps that aren't from the Play Store.
@@ -100,6 +106,10 @@ attached to a release. To build locally, open the project in Android Studio, or 
 | `RetroArchPlacement.kt` | The per-launch RetroArch settings (picture position, hotkeys). |
 | `ButtonMapperService.kt` | Hotkeys that work while a game is open. |
 | `Settings.kt` / `ui/SettingsScreen.kt` | Your saved choices and the Settings screen. |
+| `ui/GoldHome.kt` / `ui/ThemedHomes.kt` | The Black & Gold home screen and the other themes. |
+| `ui/GameSearch.kt` | Controller-friendly game search. |
+| `AutoOpen.kt` | Opens the launcher again when the Taco connects. |
+| `ProBilling.kt` / `ui/TacoProDialog.kt` | The optional Taco Pro upgrade. |
 | `Backup.kt` | Backup & restore. |
 
 ## Console art
@@ -109,6 +119,12 @@ The console and controller pictures shown on the home screen are Creative Common
 ## Not affiliated
 
 Taco Launcher is an independent, fan-made app. It is not affiliated with, endorsed by, or sponsored by GameSir, the makers of the Pocket Taco, RetroArch / Libretro, or any other company. All product names and trademarks belong to their respective owners and are used only to describe compatibility.
+
+## Project history
+
+In December 2026 the app was developed in two repositories at once. The newer code base
+(formerly `taco-laucher-hydrogen`) became the single `taco-launcher` repository, and version
+numbers jumped by 300 so updates install cleanly over either older build with settings intact.
 
 ## License
 

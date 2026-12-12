@@ -1130,13 +1130,13 @@ private fun AboutSection(activity: MainActivity) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = {
             runCatching {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-laucher-hydrogen"))
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-        }) { Text("github.com/joeywbarker/taco-laucher-hydrogen") }
+        }) { Text("github.com/joeywbarker/taco-launcher") }
         TextButton(onClick = {
             runCatching {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-laucher-hydrogen/blob/main/PRIVACY.md"))
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joeywbarker/taco-launcher/blob/main/PRIVACY.md"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }) { Text("Privacy Policy") }
@@ -1144,7 +1144,7 @@ private fun AboutSection(activity: MainActivity) {
     Text("Taco Launcher is an independent, fan-made app. It is not affiliated with, endorsed by, or sponsored by GameSir, the makers of the Pocket Taco, RetroArch / Libretro, or any other company. All product names and trademarks belong to their respective owners and are used only to describe compatibility.", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Text("Console and controller pictures: Creative Commons artwork released for RetroArch by its artist.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
-    Text("Screen look shaders & borders: unchanged from libretro/slang-shaders & glsl-shaders — Game Boy borders & shaders by Harlequin (GPL v3+); LCD Grid by cgwg (GPL); CRT-Geom by cgwg, Themaister & DOLLS (GPL); NTSC-Adaptive by Themaister & hunterk (GPL); GBC/GBA color by Pokefan531 & hunterk (public domain).",
+    Text("Screen look shaders & borders: unchanged from libretro/slang-shaders & glsl-shaders, Game Boy borders & shaders by Harlequin (GPL v3+); LCD Grid by cgwg (GPL); CRT-Geom by cgwg, Themaister & DOLLS (GPL); NTSC-Adaptive by Themaister & hunterk (GPL); GBC/GBA color by Pokefan531 & hunterk (public domain).",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Text("No games are included. Only play games you own.", color = Color(0xFFAAAAAA),
         style = MaterialTheme.typography.bodySmall)

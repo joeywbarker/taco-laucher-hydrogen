@@ -7,7 +7,7 @@ and you get a normal home screen.
 
 > **Beta:** so far this has only been tested on a **Samsung Galaxy S26 Ultra**. It should work on any
 > phone with Android 10 or newer, but it may need adjusting on yours. Please
-> [tell us how it went](https://github.com/joeywbarker/taco-laucher-hydrogen/issues/new/choose), even if it all worked.
+> [tell us how it went](https://github.com/joeywbarker/taco-launcher/issues/new/choose), even if it all worked.
 
 ## Install
 
@@ -38,6 +38,8 @@ To go back to your old home screen: Settings → Apps → Default apps → Home 
   the picture and the menu stay above the Taco, **Select + Start** opens the menu, **Select + R1 / L1** save and load.
 - **Also works with** Lemuroid, My Boy!, DraStic, DuckStation, PPSSPP, Flycast, MAME4droid and more.
 - **Settings for everything,** each one explained in plain words, plus backup & restore.
+- **Five home screen themes,** game search, favorites and last played.
+- **Free, no ads,** with an optional one-time Taco Pro upgrade for backdrops and sound packs.
 
 ## You'll need
 
@@ -56,7 +58,7 @@ To go back to your old home screen: Settings → Apps → Default apps → Home 
 
 ## Found a problem?
 
-[Report it here](https://github.com/joeywbarker/taco-laucher-hydrogen/issues/new/choose). Your phone model helps the most.
+[Report it here](https://github.com/joeywbarker/taco-launcher/issues/new/choose). Your phone model helps the most.
 
 ---
 

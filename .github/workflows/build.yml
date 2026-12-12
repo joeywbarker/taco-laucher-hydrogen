@@ -18,6 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Version numbers carry a +300 offset (see app/build.gradle.kts) so updates
+      # install over both pre-overhaul builds. File names and tags must match.
+      - name: Compute version
+        run: echo "VERSION=$((GITHUB_RUN_NUMBER + 300))" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,24 +60,24 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         run: |
           gradle :app:bundleRelease -PbuildNumber=${{ github.run_number }}
-          cp app/build/outputs/bundle/release/app-release.aab TacoLauncher-v1.0.${{ github.run_number }}-playstore.aab
+          cp app/build/outputs/bundle/release/app-release.aab TacoLauncher-v1.0.${{ env.VERSION }}-playstore.aab
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
           name: TacoLauncher-playstore
-          path: TacoLauncher-v1.0.${{ github.run_number }}-playstore.aab
+          path: TacoLauncher-v1.0.${{ env.VERSION }}-playstore.aab
           if-no-files-found: ignore
 
       - name: Rename APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk TacoLauncher.apk
-          cp app/build/outputs/apk/debug/app-debug.apk TacoLauncher-v1.0.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk TacoLauncher-v1.0.${{ env.VERSION }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: TacoLauncher
-          path: TacoLauncher-v1.0.${{ github.run_number }}.apk
+          path: TacoLauncher-v1.0.${{ env.VERSION }}.apk
 
       # The "latest" release keeps only the newest versioned file (plus TacoLauncher.apk for old links),
       # so the file you download always has its version in its name.
@@ -89,11 +94,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest build (v1.0.${{ github.run_number }})
-          body: Taco Launcher v1.0.${{ github.run_number }}, built from ${{ github.sha }}. Download TacoLauncher-v1.0.${{ github.run_number }}.apk on your phone and open it to install.
+          name: Latest build (v1.0.${{ env.VERSION }})
+          body: Taco Launcher v1.0.${{ env.VERSION }}, built from ${{ github.sha }}. Download TacoLauncher-v1.0.${{ env.VERSION }}.apk on your phone and open it to install.
           prerelease: true
           files: |
-            TacoLauncher-v1.0.${{ github.run_number }}.apk
+            TacoLauncher-v1.0.${{ env.VERSION }}.apk
             TacoLauncher.apk
 
       # Its own release per version. the repo's releases/latest
@@ -101,15 +106,15 @@ jobs:
       # Put this build's version number into the release page text.
       - name: Fill in the version in the release notes
         if: github.ref == 'refs/heads/main'
-        run: sed -i "s/v1\.0\.___/v1.0.${{ github.run_number }}/g" .github/RELEASE_NOTES.md
+        run: sed -i "s/v1\.0\.___/v1.0.${{ env.VERSION }}/g" .github/RELEASE_NOTES.md
 
       - name: Publish this version
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Taco Launcher v1.0.${{ github.run_number }} (beta)
+          tag_name: v1.0.${{ env.VERSION }}
+          name: Taco Launcher v1.0.${{ env.VERSION }} (beta)
           # The release page text comes from .github/RELEASE_NOTES.md, so edit that file to change it.
           body_path: .github/RELEASE_NOTES.md
           make_latest: true
-          files: TacoLauncher-v1.0.${{ github.run_number }}.apk
+          files: TacoLauncher-v1.0.${{ env.VERSION }}.apk
