@@ -105,9 +105,8 @@ private val SETTINGS_SEARCH = listOf(
     SettingsSearchEntry("Touch gestures", "Swipe between consoles, hold for a menu, and hold and drag to move consoles.", "app", "Touch"),
     SettingsSearchEntry("Close and Cancel buttons in menus", "Adds on-screen Close and Cancel buttons to Taco Launcher's pop-up menus.", "app", "Touch"),
     SettingsSearchEntry("Theme", "Black & Gold, Neon Arcade, Video Store, Saturday Comics or Classic: the colours, background and home screen layouts.", "app", "Themes"),
-    SettingsSearchEntry("View", "How consoles are shown on the home screen: side list, big, small, carousel and more.", "app", "Home Screen & Consoles"),
-    SettingsSearchEntry("Lock the view", "Stops Select from switching the home screen view by accident.", "app", "Home Screen & Consoles"),
-    SettingsSearchEntry("Icon grid", "How many console icons fit across and down in the Big and Small views.", "app", "Home Screen & Consoles"),
+    SettingsSearchEntry("View", "The three views inside the chosen theme. Select cycles them on the home screen.", "app", "Home Screen & Consoles"),
+    SettingsSearchEntry("Icon grid", "How many console icons fit across and down in the Classic icon grid view.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Background", "A built-in colour or your own picture behind Taco Launcher's menus.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Console pictures", "Pictures, their order, and the slideshow for each console on the home screen.", "app", "Home Screen & Consoles"),
     SettingsSearchEntry("Console logos on small icons", "Shows each console's logo on the small icons instead of its picture.", "app", "Home Screen & Consoles"),
@@ -737,7 +736,7 @@ private fun ThemesSection() {
             }
         }
     }
-    Text("Tip: on the home screen, Select steps through every theme and layout, one press at a time.",
+    Text("Tip: the theme is chosen here only. On the home screen, Select cycles the three views inside the chosen theme and never changes the theme.",
         color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
     Text("The app icon on your phone is separate. There's a matching Black & Gold icon in App Startup & Behavior.",
         color = Color(0xFF777777), style = MaterialTheme.typography.bodySmall)
@@ -760,10 +759,9 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
     }
     var confirmReset by remember { mutableStateOf(false) }
 
-    if (custom.theme.views.size > 1) {
     Text("View", color = Color.White)
     Text("How consoles are shown on the home screen with the ${custom.theme.label} theme. " +
-        "Tip: on the home screen, Select switches the view.",
+        "Each theme remembers its own view. Tip: on the home screen, Select cycles these three views.",
         color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         custom.theme.views.forEach { v ->
@@ -771,17 +769,8 @@ private fun HomeLookSection(activity: MainActivity, onNeedPro: () -> Unit) {
             else OutlinedButton(onClick = { custom.homeView = v }) { Text(v.label) }
         }
     }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Lock the view", color = Color.White)
-            Text("Stops Select from switching the view by accident on the home screen or in game lists. You can still change it here.",
-                color = Color(0xFF999999), style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(custom.viewLocked, { custom.viewLocked = it })
-    }
     val view = custom.homeView
-    if (view == com.pockettaco.salsa.HomeView.BIG || view == com.pockettaco.salsa.HomeView.SMALL) {
+    if (view == com.pockettaco.salsa.HomeView.SMALL) {
         Text("Icon grid for ${view.label.lowercase()}: how many icons fit across and down. Icons resize to fit.",
             color = Color(0xFFAAAAAA), style = MaterialTheme.typography.bodySmall)
         @Composable

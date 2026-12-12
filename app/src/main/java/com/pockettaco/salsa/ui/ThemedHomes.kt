@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -50,12 +51,11 @@ import androidx.compose.ui.unit.sp
 import com.pockettaco.salsa.*
 
 /*
- * Three home screens, each with its own layout (not just its own colours):
- *  - Neon Arcade: glowing rings to pick a console, a neon cover strip, glowing action buttons.
- *  - Video Store: ticket-shaped console tabs, a rental shelf of tapes, big quick-action tiles,
- *    and a "now playing" counter.
- *  - Saturday Comics: a comic-book banner, chunky console buttons, a cover grid with play
- *    buttons, and a tab bar along the bottom.
+ * Three theme sets, each with three home views in its own design language (not just colours):
+ *  - Neon Arcade: glowing rings, a cabinet grid and a marquee list over a grid floor.
+ *  - Video Store: rental shelf, a VHS box grid and a counter pick with a now playing counter.
+ *  - Saturday Comics: comic page, a panel grid and a splash panel, all halftone and ink.
+ * Select cycles the three views inside the set; the set itself is chosen in Settings, Themes.
  * They share what they do (open, play, menus) with the other home screens; only the look differs.
  */
 
@@ -618,5 +618,552 @@ private fun RowScope.ComicTab(icon: String, label: String, color: Color, onFocus
             Text(icon, style = punchText(color, 18.sp, Comic.Ink, false))
             Text(label, color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Black, maxLines = 1)
         }
+    }
+}
+
+// ================================================================ NEON: CABINET GRID + MARQUEE LIST
+
+/** The Neon Arcade backdrop: pink and cyan haze over a perspective grid floor. */
+private fun Modifier.neonBackdrop(): Modifier = background(Neon.Bg).drawBehind {
+    drawCircle(Brush.radialGradient(listOf(Neon.Pink.copy(alpha = 0.20f), Color.Transparent),
+        Offset(size.width * 0.5f, 0f), size.width * 0.7f), size.width * 0.7f, Offset(size.width * 0.5f, 0f))
+    drawCircle(Brush.radialGradient(listOf(Neon.Cyan.copy(alpha = 0.12f), Color.Transparent),
+        Offset(size.width * 0.5f, size.height), size.width * 0.8f), size.width * 0.8f, Offset(size.width * 0.5f, size.height))
+    val horizon = size.height * 0.62f
+    for (i in -10..10) {
+        drawLine(Neon.Purple.copy(alpha = 0.10f), Offset(size.width / 2 + i * size.width * 0.04f, horizon),
+            Offset(size.width / 2 + i * size.width * 0.22f, size.height), 1.5f)
+    }
+    var y = horizon; var gap = 6f
+    while (y < size.height) { drawLine(Neon.Purple.copy(alpha = 0.10f), Offset(0f, y), Offset(size.width, y), 1.5f); gap *= 1.35f; y += gap }
+}
+
+@Composable
+private fun NeonTitle() {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("TACO", style = neonText(Neon.Pink, 30.sp, italic = true))
+            Spacer(Modifier.width(8.dp))
+            Text("LAUNCHER", style = neonText(Neon.Cyan, 22.sp, italic = true))
+        }
+        Text("RETRO GAMES. INSTANT NOSTALGIA.", color = Neon.Pink.copy(alpha = 0.85f), fontSize = 8.sp, letterSpacing = 3.sp)
+    }
+}
+
+@Composable
+private fun NeonActions(a: HomeActions) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (a.lastPlayed != null) NeonButton("▶", "QUICK", "START", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
+        NeonButton("⤨", "RANDOM", "SURPRISE ME", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        NeonButton("♡", "FAVORITES", "TOP PICKS", Neon.Cyan, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        NeonButton("⌕", "SEARCH", "FIND IT", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        NeonButton("▦", "APPS", "LAUNCH", Neon.Pink, Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        NeonButton("⚙", "SETUP", "CONFIGURE", Neon.Purple, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+    }
+}
+
+/** Cabinet grid: every console as a glowing arcade cabinet tile with its own marquee strip. */
+@Composable
+fun NeonGridHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    Column(Modifier.fillMaxSize().neonBackdrop()) {
+        NeonTitle()
+        NeonLabel("» SELECT CABINET", "${a.systems.size} SYSTEMS", Neon.Cyan)
+        LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first).aspectRatio(0.82f), onClick = a.onPickFolder) { f ->
+                    val shape = CutCornerShape(10.dp)
+                    Box(Modifier.fillMaxSize().glow(Neon.Pink, shape, if (f) 1.2f else 0.5f).clip(shape)
+                        .background(Color(0xFF0E0A1C)).border(if (f) 3.dp else 2.dp, if (f) Color.White else Neon.Pink, shape),
+                        contentAlignment = Alignment.Center) {
+                        Text("+\nADD GAMES", style = neonText(Neon.Text, 12.sp), textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                val color = Neon.ring[i % Neon.ring.size]
+                val isSel = system.id == selectedId
+                Pressable(
+                    (if (isSel) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.82f),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f ->
+                    val shape = CutCornerShape(10.dp)
+                    Column(Modifier.fillMaxSize().glow(color, shape, if (f) 1.3f else 0.45f).clip(shape)
+                        .background(Brush.verticalGradient(listOf(color.copy(alpha = if (f) 0.30f else 0.14f), Color(0xFF07050F))))
+                        .border(if (f) 3.dp else 2.dp, if (f) Color.White else color, shape),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(lookFor(system.id).short, style = neonText(if (f) Color.White else color, 11.sp),
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().background(color.copy(alpha = 0.20f))
+                                .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(0.dp)).padding(vertical = 3.dp))
+                        Spacer(Modifier.weight(1f))
+                        ConsolePic(system.id, 44.dp, color)
+                        Spacer(Modifier.weight(1f))
+                        Text(systemName(system).uppercase(), style = neonText(Neon.Text, 9.sp), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp))
+                        Text("${games.size} GAMES", color = Neon.Dim, fontSize = 8.sp, letterSpacing = 1.sp,
+                            modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                }
+            }
+        }
+        NeonActions(a)
+    }
+}
+
+/** Marquee list: glowing rows like cabinet marquees in a dark arcade aisle. */
+@Composable
+fun NeonListHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    Column(Modifier.fillMaxSize().neonBackdrop()) {
+        NeonTitle()
+        NeonLabel("» SELECT SYSTEM", "${a.systems.sumOf { it.second.size }} GAMES", Neon.Pink)
+        LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first), onClick = a.onPickFolder) { f ->
+                    NeonMarqueeRow(Neon.Pink, f, "+", "ADD YOUR GAMES", "Pick your games folder once")
+                }
+            }
+            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                val color = Neon.ring[i % Neon.ring.size]
+                Pressable(
+                    if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier,
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f ->
+                    NeonMarqueeRow(color, f, lookFor(system.id).short, systemName(system).uppercase(), "${games.size} games", system.id)
+                }
+            }
+        }
+        NeonActions(a)
+    }
+}
+
+@Composable
+private fun NeonMarqueeRow(color: Color, lit: Boolean, short: String, name: String, sub: String, systemId: String? = null) {
+    val shape = CutCornerShape(8.dp)
+    Row(Modifier.fillMaxWidth().glow(color, shape, if (lit) 1.25f else 0.35f).clip(shape)
+        .background(Brush.horizontalGradient(listOf(color.copy(alpha = if (lit) 0.32f else 0.12f), Color(0xE607050F))))
+        .border(if (lit) 2.5.dp else 1.5.dp, if (lit) Color.White else color, shape)
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) {
+            if (systemId != null) ConsolePic(systemId, 34.dp, color)
+            else Text(short, style = neonText(color, 16.sp), maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = neonText(if (lit) Color.White else Neon.Text, 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub.uppercase(), color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        }
+        Text(short, color = color, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+            modifier = Modifier.border(1.5.dp, color, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("›", style = neonText(color, 20.sp))
+    }
+}
+
+// ================================================================ VIDEO STORE: RENTAL GRID + COUNTER PICK
+
+/** The shop carpet: diagonal stripes over teal. */
+private fun Modifier.storeCarpet(): Modifier = background(Store.Teal).drawBehind {
+    val gap = size.width / 9f
+    var x = -size.height
+    while (x < size.width) {
+        drawLine(Color.Black.copy(alpha = 0.10f), Offset(x, size.height), Offset(x + size.height, 0f), gap * 0.4f); x += gap
+    }
+}
+
+@Composable
+private fun StoreSign(a: HomeActions) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("TACO", style = punchText(Store.Yellow, 28.sp, Store.Ink, italic = false))
+                Spacer(Modifier.width(6.dp))
+                Text("LAUNCHER", style = punchText(Store.Pink, 22.sp, Store.Ink))
+            }
+            Text("• RETRO GAMING. REAL FUN. •", color = Store.Lime, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp,
+                modifier = Modifier.background(Store.Ink, RoundedCornerShape(50)).border(1.5.dp, Store.Lime, RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 1.dp))
+        }
+        Column(Modifier.background(Store.Purple, RoundedCornerShape(10.dp)).border(2.dp, Color(0xFF8B5CF6), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("OPEN", style = punchText(Store.Yellow, 14.sp, Store.Ink, italic = false))
+            Text("${a.systems.sumOf { it.second.size }} TAPES", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun StoreActions(a: HomeActions) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        StoreTile("🎬", "RANDOM", "TONIGHT'S PICK", Store.Pink, Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        StoreTile("🔍", "SEARCH", "FIND TITLES", Store.Yellow, Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        StoreTile("⭐", "FAVES", "STAFF PICKS", Store.Sky, Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        StoreTile("📼", "APPS", "OTHER STUFF", Color(0xFF8B5CF6), Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        StoreTile("🛠", "SETTINGS", "BACK ROOM", Store.Lime, Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+    }
+}
+
+/** One VHS box: coloured spine band, cover window, yellow title strip, rental sticker. */
+@Composable
+private fun VhsBox(system: GameSystem, games: Int, band: Color, lit: Boolean) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(Modifier.fillMaxSize()
+        .drawBehind { drawRoundRect(Store.Ink, topLeft = Offset(3.dp.toPx(), 4.dp.toPx()), size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())) }
+        .clip(shape).background(Store.Ink).border(if (lit) 3.dp else 2.dp, if (lit) Color.White else band, shape)) {
+        Column(Modifier.fillMaxSize()) {
+            Text(lookFor(system.id).short, color = Store.Ink, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                modifier = Modifier.fillMaxWidth().background(band).padding(vertical = 2.dp))
+            Box(Modifier.fillMaxWidth().weight(1f).background(Store.Purple), contentAlignment = Alignment.Center) {
+                ConsolePic(system.id, 52.dp, Store.Yellow)
+            }
+            Text(systemName(system).uppercase(), color = Store.Ink, fontSize = 9.sp, fontWeight = FontWeight.Black,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().background(Store.Yellow).padding(horizontal = 3.dp, vertical = 3.dp))
+        }
+        // Round rental sticker, stuck on at an angle like the real thing.
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 4.dp).size(34.dp)
+            .graphicsLayer { rotationZ = 14f }.clip(CircleShape).background(Store.Pink)
+            .border(2.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            Text("$games", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** Rental grid: every console as a VHS box on the shop shelves. */
+@Composable
+fun StoreGridHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    Column(Modifier.fillMaxSize().storeCarpet()) {
+        StoreSign(a)
+        Text("★ PICK A TAPE ★", style = punchText(Store.Yellow, 13.sp, Color.Black, false),
+            modifier = Modifier.padding(start = 12.dp, top = 4.dp).background(Color.Black, RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 1.dp))
+        LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp))
+                .background(Brush.verticalGradient(listOf(Store.TealDark, Color(0xFF07434A))))
+                .border(2.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first).aspectRatio(0.68f), onClick = a.onPickFolder) { f ->
+                    Ticket(Store.Yellow, f) { Text("+ ADD GAMES", style = punchText(Store.Ink, 12.sp, Color.White.copy(alpha = 0.5f), false)) }
+                }
+            }
+            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                Pressable(
+                    (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.68f),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f -> VhsBox(system, games.size, Store.tickets[i % Store.tickets.size], f) }
+            }
+        }
+        StoreActions(a)
+    }
+}
+
+/** Counter pick: one big staff-pick box at the counter, ticket tabs to change it, now playing below. */
+@Composable
+fun StoreCounterHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
+    Column(Modifier.fillMaxSize().storeCarpet()) {
+        StoreSign(a)
+        val tabState = rememberLazyListState(a.systems.indexOfFirst { it.first.id == selectedId }.coerceAtLeast(0))
+        LazyRow(state = tabState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first), onClick = a.onPickFolder) { _ -> Ticket(Store.Yellow, true) {
+                    Text("+ ADD GAMES", style = punchText(Store.Ink, 12.sp, Color.White.copy(alpha = 0.5f), false)) } }
+            }
+            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                val isSel = system.id == selected?.first?.id
+                Pressable(
+                    (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f ->
+                    Ticket(Store.tickets[i % Store.tickets.size], f || isSel) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(78.dp)) {
+                            ConsolePic(system.id, 30.dp, Store.Ink, logo = true)
+                            Text(systemName(system).uppercase(), style = punchText(Color.White, 9.sp, Store.Ink, italic = false),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+        // ---- The counter ----
+        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp)).background(Brush.verticalGradient(listOf(Store.TealDark, Color(0xFF07434A))))
+            .border(2.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)).padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (selected != null) {
+                val idx = a.systems.indexOfFirst { it.first.id == selected.first.id }.coerceAtLeast(0)
+                Box(Modifier.fillMaxHeight().aspectRatio(0.68f)) {
+                    VhsBox(selected.first, selected.second.size, Store.tickets[idx % Store.tickets.size], true)
+                    Text("STAFF PICK", color = Store.Ink, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 34.dp)
+                            .graphicsLayer { rotationZ = -8f }.background(Store.Lime, RoundedCornerShape(3.dp))
+                            .border(1.5.dp, Store.Ink, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Text("★ ${systemName(selected.first).uppercase()} ★", style = punchText(Store.Yellow, 17.sp, Color.Black, false),
+                        maxLines = 2, lineHeight = 19.sp,
+                        modifier = Modifier.background(Color.Black, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                    Text("${selected.second.size} tapes on this shelf", color = Color.White, fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(8.dp))
+                    val shown = remember(selected, Custom.version.intValue) { gamesFor(selected.first, selected.second, 4) }
+                    shown.forEach { game ->
+                        Pressable(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            onFocus = { a.onFocused(game.system.id, game.label, systemName(game.system)) },
+                            onClick = { a.onPlayGame(game) }) { f ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .background(if (f) Store.Yellow else Store.PurpleDeep)
+                                .border(2.dp, if (f) Color.White else Color(0xFF4B2FA0), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Cover(game, Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).background(Store.Purple), Store.Yellow)
+                                Spacer(Modifier.width(8.dp))
+                                Text(game.label.uppercase(), color = if (f) Store.Ink else Color.White, fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                Text("▶", color = if (f) Store.Ink else Store.Pink, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Pressable(onClick = { a.onOpenSystem(selected.first) }) { f ->
+                        Text("SEE THE WHOLE SHELF ➜", color = Store.Ink, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (f) Store.Yellow else Store.Pink)
+                                .border(2.dp, if (f) Color.White else Store.Ink, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+            }
+        }
+        StoreActions(a)
+        val last = a.lastPlayed
+        if (last != null) Pressable(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+            onFocus = { a.onFocused(null, "▶ Quick Start", last.label) }, onClick = a.onLastPlayed) { f ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Store.PurpleDeep)
+                .border(2.dp, if (f) Store.Yellow else Color(0xFF4B2FA0), RoundedCornerShape(10.dp)).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(Color(0xFF1E3A12), RoundedCornerShape(6.dp)).border(2.dp, Color(0xFF0C1A06), RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center) { Text("OK", color = Store.Lime, fontSize = 13.sp, fontWeight = FontWeight.Black) }
+                Spacer(Modifier.width(8.dp))
+                Cover(last, Modifier.size(34.dp).clip(RoundedCornerShape(4.dp)).background(Store.Purple), Store.Yellow)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("• NOW PLAYING @ TACO VIDEO •", color = Store.Lime, fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(last.label.uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("PLAY ▶", color = Store.Ink, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.background(if (f) Store.Yellow else Store.Pink, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+        }
+    }
+}
+
+// ================================================================ SATURDAY COMICS: PANEL GRID + SPLASH PANEL
+
+@Composable
+private fun ComicBanner() {
+    val bannerShape = CutCornerShape(10.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(bannerShape)
+        .background(Comic.Steel).padding(3.dp).clip(bannerShape)
+        .comicPage(Comic.Teal, Comic.Purple.copy(alpha = 0.35f))
+        .drawBehind {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(size.width * 0.55f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height); lineTo(size.width * 0.75f, size.height); close()
+            }
+            drawPath(p, Comic.Violet.copy(alpha = 0.8f))
+            val z = androidx.compose.ui.graphics.Path(); var x = size.width * 0.35f; z.moveTo(x, 6.dp.toPx())
+            var up = false
+            while (x < size.width * 0.65f) { x += 6.dp.toPx(); z.lineTo(x, if (up) 2.dp.toPx() else 8.dp.toPx()); up = !up }
+            drawPath(z, Comic.Yellow, style = Stroke(2.5.dp.toPx()))
+        }
+        .padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("TACO", style = punchText(Comic.Yellow, 30.sp, Comic.Ink))
+            Spacer(Modifier.width(6.dp))
+            Text("LAUNCHER", style = punchText(Comic.Magenta, 26.sp, Comic.Ink))
+            Spacer(Modifier.weight(1f))
+            Text("🌮", fontSize = 26.sp)
+        }
+    }
+}
+
+@Composable
+private fun ComicTabs(a: HomeActions) {
+    val barShape = CutCornerShape(8.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(barShape)
+        .background(Brush.verticalGradient(listOf(Color(0xFF5C6270), Color(0xFF2B2F38)))).border(2.dp, Comic.Steel, barShape)
+        .padding(vertical = 2.dp)) {
+        if (a.lastPlayed != null) ComicTab("▶", "PLAY", Comic.Yellow, { a.onFocused(null, "▶ Quick Start", a.lastPlayed?.label ?: "") }, a.onLastPlayed)
+        ComicTab("★", "FAVES", Comic.Teal, { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        ComicTab("◷", "RECENT", Comic.Magenta, { a.onFocused(null, "🕘 Recent", "") }, a.onOpenRecent)
+        ComicTab("⚄", "RANDOM", Comic.Yellow, { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        ComicTab("⌕", "SEARCH", Comic.Teal, { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        ComicTab("▦", "TOOLS", Comic.Magenta, { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        ComicTab("⚙", "SETTINGS", Comic.Violet, { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+    }
+}
+
+/** One comic panel: steel frame, halftone colour field, ink caption, speech-bubble count. */
+@Composable
+private fun ComicPanel(system: GameSystem, games: Int, color: Color, lit: Boolean) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(Modifier.fillMaxSize()
+        .drawBehind { drawRoundRect(Comic.Ink, topLeft = Offset(3.dp.toPx(), 4.dp.toPx()), size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())) }
+        .clip(shape).background(Comic.Steel).padding(3.dp).clip(shape)
+        .comicPage(color, Comic.Ink.copy(alpha = 0.22f))
+        .border(if (lit) 3.dp else 2.dp, if (lit) Comic.Yellow else Comic.Ink, shape)) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            ConsolePic(system.id, 46.dp, Color.White)
+            Spacer(Modifier.weight(1f))
+            Text(systemName(system).uppercase(), style = punchText(Color.White, 10.sp, Comic.Ink, false),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().background(Comic.Ink.copy(alpha = 0.85f))
+                    .padding(horizontal = 4.dp, vertical = 3.dp))
+        }
+        Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape)
+            .background(Color.White).border(2.dp, Comic.Ink, CircleShape), contentAlignment = Alignment.Center) {
+            Text("$games", color = Comic.Ink, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** Panel grid: the whole library as a page of comic panels. */
+@Composable
+fun ComicGridHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    Column(Modifier.fillMaxSize().comicPage(Comic.PurpleDeep, Comic.Violet.copy(alpha = 0.25f))) {
+        ComicBanner()
+        Text("» PICK YOUR PANEL!", style = punchText(Color.White, 12.sp, Comic.Ink, false), letterSpacing = 1.sp,
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first).aspectRatio(0.9f), onClick = a.onPickFolder) { f ->
+                    ComicPill(Comic.Yellow, f, "+", "ADD GAMES")
+                }
+            }
+            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                Pressable(
+                    (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.9f),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f -> ComicPanel(system, games.size, Comic.pills[i % Comic.pills.size], f) }
+            }
+        }
+        ComicTabs(a)
+    }
+}
+
+/** Splash panel: one huge first-page splash for the selected console, game strip underneath. */
+@Composable
+fun ComicSplashHome(a: HomeActions) {
+    var selectedId by rememberSelected(a)
+    val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
+    Column(Modifier.fillMaxSize().comicPage(Comic.PurpleDeep, Comic.Violet.copy(alpha = 0.25f))) {
+        ComicBanner()
+        Text("» SELECT SYSTEM", style = punchText(Color.White, 12.sp, Comic.Ink, false), letterSpacing = 1.sp,
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        val pillState = rememberLazyListState(a.systems.indexOfFirst { it.first.id == selectedId }.coerceAtLeast(0))
+        LazyRow(state = pillState, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (a.systems.isEmpty()) item {
+                Pressable(Modifier.focusRequester(a.first), onClick = a.onPickFolder) { f -> ComicPill(Comic.Yellow, f, "+", "ADD GAMES") }
+            }
+            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { i, (system, games) ->
+                val isSel = system.id == selected?.first?.id
+                Pressable(
+                    (if (isSel) Modifier.focusRequester(a.first) else Modifier),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f -> ComicPill(Comic.pills[i % Comic.pills.size], f || isSel, system.id, systemName(system).uppercase()) }
+            }
+        }
+        if (selected != null) {
+            val idx = a.systems.indexOfFirst { it.first.id == selected.first.id }.coerceAtLeast(0)
+            val color = Comic.pills[idx % Comic.pills.size]
+            val shape = RoundedCornerShape(8.dp)
+            // The splash: a full-width panel with the console huge, a POW badge and an ink caption.
+            Pressable(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 4.dp),
+                onFocus = { a.onFocused(selected.first.id, systemName(selected.first), "${selected.second.size} games") },
+                onLongClick = { a.onMenu(selected.first.id) }, onClick = { a.onOpenSystem(selected.first) }) { f ->
+                Box(Modifier.fillMaxSize()
+                    .drawBehind { drawRoundRect(Comic.Ink, topLeft = Offset(4.dp.toPx(), 5.dp.toPx()), size = size,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) }
+                    .clip(shape).background(Comic.Steel).padding(4.dp).clip(shape)
+                    .comicPage(color, Comic.Ink.copy(alpha = 0.20f))
+                    .border(if (f) 3.dp else 2.dp, if (f) Comic.Yellow else Comic.Ink, shape)) {
+                    // Sunburst rays behind the hero, like a cover splash.
+                    Box(Modifier.fillMaxSize().drawBehind {
+                        val cx = size.width / 2; val cy = size.height * 0.42f
+                        for (k in 0 until 12) {
+                            val ang = k * Math.PI / 6
+                            drawLine(Color.White.copy(alpha = 0.14f), Offset(cx, cy),
+                                Offset(cx + (kotlin.math.cos(ang) * size.width).toFloat(),
+                                    cy + (kotlin.math.sin(ang) * size.width).toFloat()), 10.dp.toPx())
+                        }
+                    })
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.weight(1f))
+                        ConsolePic(selected.first.id, 110.dp, Color.White)
+                        Spacer(Modifier.height(6.dp))
+                        Text(systemName(selected.first).uppercase(), style = punchText(Color.White, 26.sp, Comic.Ink),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp))
+                        Spacer(Modifier.weight(1f))
+                        Text("▶ ${lookFor(selected.first.id).short} GAMES INSIDE!", color = Color.White, fontSize = 11.sp,
+                            fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                            modifier = Modifier.fillMaxWidth().background(Comic.Ink.copy(alpha = 0.88f))
+                                .padding(vertical = 5.dp), textAlign = TextAlign.Center)
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(64.dp)
+                        .graphicsLayer { rotationZ = 12f }.clip(CircleShape).background(Comic.Yellow)
+                        .border(3.dp, Comic.Ink, CircleShape), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("POW!", style = punchText(Comic.Magenta, 13.sp, Comic.Ink, false))
+                            Text("${selected.second.size}", color = Comic.Ink, fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            val shown = remember(selected, Custom.version.intValue) { gamesFor(selected.first, selected.second, 30) }
+            LazyRow(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(84.dp)) {
+                itemsIndexed(shown, key = { _, g -> g.uri.toString() }) { _, game ->
+                    Pressable(Modifier.fillMaxHeight().aspectRatio(0.9f),
+                        onFocus = { a.onFocused(game.system.id, game.label, systemName(game.system)) },
+                        onClick = { a.onPlayGame(game) }) { f ->
+                        val s2 = RoundedCornerShape(6.dp)
+                        Box(Modifier.fillMaxSize().clip(s2).background(Comic.Steel).padding(3.dp).clip(s2).background(Comic.Ink)
+                            .border(if (f) 3.dp else 0.dp, Comic.Yellow, s2)) {
+                            Cover(game, Modifier.fillMaxSize(), Comic.Yellow)
+                            Text(game.label.uppercase(), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                                    .background(Comic.Ink.copy(alpha = 0.85f)).padding(start = 4.dp, end = 26.dp, top = 3.dp, bottom = 3.dp))
+                            Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).size(22.dp).clip(RoundedCornerShape(5.dp))
+                                .background(if (f) Comic.Magenta else Comic.Violet).border(1.5.dp, Comic.Steel, RoundedCornerShape(5.dp)),
+                                contentAlignment = Alignment.Center) { Text("▶", color = Color.White, fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        ComicTabs(a)
     }
 }

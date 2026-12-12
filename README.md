@@ -35,7 +35,10 @@ screen with all your apps.
   - one game runs at a time, with a "Still playing?" prompt.
 - **Per-system and per-game choices:** emulator, RetroArch core, screen layout and how names show.
 - **Five home screen themes:** Black & Gold (default), Neon Arcade, Video Store, Saturday Comics
-  and Classic, each with its own layout, plus console photos and logos.
+  and Classic. The theme is chosen in Settings, Themes. Each theme has three home views in its
+  own style (for example Neon Arcade: rings, cabinet grid, marquee list) and Select cycles the
+  three views inside the chosen theme, never jumping to another theme. Each theme remembers
+  its own view.
 - **Find games fast:** search with the controller, favorites, last played, and lists that stay
   where you left them when you back out.
 - **Settings for everything:** each option is explained and says when it takes effect.

@@ -7,7 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +48,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -879,5 +886,225 @@ private fun SettingsPanel(
                 MoreArrow(up = false, count = items.size - (top + vis))
             }
         }
+    }
+}
+
+// ============================================================================================
+// Black & Gold, views two and three. Same palette, serif headings and hairline gold as the side
+// list: a gold grid of consoles, and a vault showcase with one big gold-ringed emblem.
+// ============================================================================================
+
+/** Focus + click with a gentle grow, handing the focused flag to the content. */
+@Composable
+private fun GoldPressable(
+    modifier: Modifier = Modifier,
+    onFocus: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(140), label = "goldPress")
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null, onLongClick = onLongClick, onClick = onClick),
+    ) { content(focused) }
+}
+
+@Composable
+private fun GoldHeader(subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("TACO", color = Gold.Main, fontFamily = Gold.Heading, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Spacer(Modifier.width(8.dp))
+            Text("LAUNCHER", color = Gold.Text, fontFamily = Gold.Heading, fontSize = 20.sp, letterSpacing = 3.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+            Box(Modifier.width(34.dp).height(1.dp).background(Gold.Main))
+            Spacer(Modifier.width(8.dp))
+            Text(subtitle.uppercase(), color = Gold.Dim, fontSize = 9.sp, letterSpacing = 2.5.sp)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(Gold.Line))
+        }
+    }
+}
+
+@Composable
+private fun GoldActions(a: HomeActions) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GoldAction("⌕", "Search", Modifier.weight(1f), { a.onFocused(null, "🔍 Search", "") }, a.onSearch)
+        GoldAction("★", "Favorites", Modifier.weight(1f), { a.onFocused(null, "★ Favorites", "") }, a.onOpenFavorites)
+        GoldAction("⚄", "Random", Modifier.weight(1f), { a.onFocused(null, "🎲 Random", "") }, a.onRandom)
+        GoldAction("▦", "Apps", Modifier.weight(1f), { a.onFocused(null, "Apps", "") }, a.onOpenApps)
+        GoldAction("⚙", "Settings", Modifier.weight(1f), { a.onFocused(null, "Settings", "") }, a.onOpenSettings)
+    }
+}
+
+@Composable
+private fun GoldAction(icon: String, label: String, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    GoldPressable(modifier, onFocus = onFocus, onClick = onClick) { f ->
+        Column(Modifier.fillMaxWidth().clip(shape).background(if (f) Gold.Lit else Gold.Panel)
+            .border(if (f) 1.5.dp else 1.dp, if (f) Gold.Bright else Gold.Line, shape).padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(icon, color = if (f) Gold.Bright else Gold.Main, fontSize = 16.sp)
+            Text(label, color = if (f) Gold.Text else Gold.Dim, fontSize = 9.sp, letterSpacing = 1.sp, maxLines = 1)
+        }
+    }
+}
+
+/** The console's own picture or logo, or its short name in gold serif. Never another slot. */
+@Composable
+private fun GoldEmblem(id: String, size: Dp, logo: Boolean = false) {
+    val img = if (logo) Custom.smallIcon(id) else Custom.icon(id) ?: Custom.smallIcon(id)
+    if (img != null) Image(img, null, contentScale = ContentScale.Fit, modifier = Modifier.size(size))
+    else Text(lookFor(id).short, color = Gold.Bright, fontFamily = Gold.Heading, fontWeight = FontWeight.Bold,
+        fontSize = with(LocalDensity.current) { fitFont(lookFor(id).short, size * 0.86f, size.value * 0.34f, 8f).dp.toSp() },
+        maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+}
+
+/** Gold grid: black tiles, gold hairlines, serif short names, quiet counts. */
+@Composable
+fun GoldGridHome(a: HomeActions) {
+    var selectedId by remember {
+        mutableStateOf(a.focusedId?.takeIf { id -> a.systems.any { it.first.id == id } } ?: a.systems.firstOrNull()?.first?.id)
+    }
+    Column(Modifier.fillMaxSize().background(Gold.Bg)) {
+        GoldHeader("Choose a console")
+        LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (a.systems.isEmpty()) item {
+                GoldPressable(Modifier.focusRequester(a.first).aspectRatio(0.92f), onClick = a.onPickFolder) { f ->
+                    GoldTile(f) {
+                        Text("+", color = Gold.Bright, fontFamily = Gold.Heading, fontSize = 30.sp)
+                        Text("Add your games", color = Gold.Text, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            gridItemsIndexed(a.systems, key = { _, s -> s.first.id }) { _, (system, games) ->
+                GoldPressable(
+                    (if (system.id == selectedId) Modifier.focusRequester(a.first) else Modifier).aspectRatio(0.92f),
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f ->
+                    GoldTile(f) {
+                        GoldEmblem(system.id, 46.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(systemName(system), color = if (f) Gold.Text else Gold.Dim, fontSize = 11.sp,
+                            fontWeight = if (f) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp))
+                        Text("${games.size} games", color = Gold.Main, fontSize = 9.sp, letterSpacing = 1.sp)
+                    }
+                }
+            }
+        }
+        GoldActions(a)
+    }
+}
+
+@Composable
+private fun GoldTile(lit: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxSize().clip(shape)
+        .background(Brush.verticalGradient(listOf(if (lit) Gold.Lit else Gold.Card, Gold.Panel)))
+        .border(if (lit) 1.5.dp else 1.dp, if (lit) Gold.Bright else Gold.Line, shape)
+        .padding(6.dp).border(0.5.dp, Gold.Main.copy(alpha = if (lit) 0.55f else 0.22f), RoundedCornerShape(10.dp))
+        .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { content() }
+}
+
+/** Vault showcase: one console held in a double gold ring, elegant centred type, quiet selectors. */
+@Composable
+fun GoldVaultHome(a: HomeActions) {
+    var selectedId by remember {
+        mutableStateOf(a.focusedId?.takeIf { id -> a.systems.any { it.first.id == id } } ?: a.systems.firstOrNull()?.first?.id)
+    }
+    val selected = a.systems.firstOrNull { it.first.id == selectedId } ?: a.systems.firstOrNull()
+    Column(Modifier.fillMaxSize().background(Gold.Bg).drawBehind {
+        // A soft pool of gold light behind the emblem, nothing more.
+        drawCircle(Brush.radialGradient(listOf(Gold.Main.copy(alpha = 0.16f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.38f), radius = size.width * 0.62f),
+            size.width * 0.62f, androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.38f))
+    }) {
+        GoldHeader("The vault")
+        // Quiet selector chips: move to choose, A opens the console in the ring.
+        LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (a.systems.isEmpty()) item {
+                GoldPressable(Modifier.focusRequester(a.first), onClick = a.onPickFolder) { f ->
+                    Text("+ Add games", color = if (f) Gold.Bg else Gold.Bright, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (f) Gold.Bright else Gold.Panel)
+                            .border(1.dp, Gold.Main, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+            itemsIndexed(a.systems, key = { _, s -> s.first.id }) { _, (system, games) ->
+                val isSel = system.id == selected?.first?.id
+                GoldPressable(
+                    if (isSel) Modifier.focusRequester(a.first) else Modifier,
+                    onFocus = { selectedId = system.id; a.onFocused(system.id, systemName(system), "${games.size} games") },
+                    onLongClick = { a.onMenu(system.id) }, onClick = { a.onOpenSystem(system) },
+                ) { f ->
+                    Text(lookFor(system.id).short, color = if (f || isSel) Gold.Bg else Gold.Dim,
+                        fontFamily = Gold.Heading, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (f) Gold.Bright else if (isSel) Gold.Main else Gold.Panel)
+                            .border(1.dp, if (f || isSel) Gold.Bright else Gold.Line, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+        }
+        if (selected != null) {
+            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                GoldPressable(
+                    onFocus = { a.onFocused(selected.first.id, systemName(selected.first), "${selected.second.size} games") },
+                    onLongClick = { a.onMenu(selected.first.id) }, onClick = { a.onOpenSystem(selected.first) },
+                ) { f ->
+                    Box(Modifier.size(196.dp).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Gold.Lit, Gold.Panel)))
+                        .border(if (f) 3.dp else 2.dp, if (f) Gold.Bright else Gold.Main, CircleShape)
+                        .padding(9.dp).border(1.dp, Gold.Main.copy(alpha = 0.5f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        GoldEmblem(selected.first.id, 128.dp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(systemName(selected.first), color = Gold.Text, fontFamily = Gold.Heading,
+                    fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 20.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Box(Modifier.width(40.dp).height(1.dp).background(Gold.Main))
+                    Spacer(Modifier.width(10.dp))
+                    Text("${selected.second.size} GAMES", color = Gold.Main, fontSize = 11.sp, letterSpacing = 3.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.width(40.dp).height(1.dp).background(Gold.Main))
+                }
+                val last = remember(selected, Custom.version.intValue) {
+                    Custom.lastIn(selected.second) ?: Custom.recentFor(selected.second).firstOrNull()
+                }
+                if (last != null) {
+                    Spacer(Modifier.height(12.dp))
+                    GoldPressable(
+                        onFocus = { a.onFocused(null, "▶ Quick Start", last.label) },
+                        onClick = { a.onPlayGame(last) },
+                    ) { f ->
+                        Text("▶  Continue  ·  ${last.label}", color = if (f) Gold.Bg else Gold.Bright,
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clip(RoundedCornerShape(50))
+                                .background(if (f) Gold.Bright else Gold.Panel)
+                                .border(1.dp, Gold.Main, RoundedCornerShape(50))
+                                .padding(horizontal = 16.dp, vertical = 7.dp))
+                    }
+                }
+            }
+        } else Spacer(Modifier.weight(1f))
+        GoldActions(a)
     }
 }
