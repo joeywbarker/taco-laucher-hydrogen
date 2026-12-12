@@ -99,6 +99,7 @@ fun HomeScreen(
     onPlayGame: (Game) -> Unit = {},
     onSearch: () -> Unit = {},
     onGameMenu: (Game) -> Unit = {},
+    onOpenThemes: () -> Unit = {},
 ) {
     val view = Custom.homeView
     val systems = arrange(library.entries.map { it.key to it.value })
@@ -186,6 +187,7 @@ fun HomeScreen(
                     onPlayGame = onPlayGame,
                     onSearch = onSearch,
                     onGameMenu = onGameMenu,
+                    onOpenThemes = onOpenThemes,
                 )
             }
             is Panel.Menu -> SystemMenu(
@@ -284,6 +286,7 @@ private fun SystemsView(
     onPlayGame: (Game) -> Unit = {},
     onSearch: () -> Unit = {},
     onGameMenu: (Game) -> Unit = {},
+    onOpenThemes: () -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     val focusIndex = systems.indexOfFirst { it.first.id == focusedId }.coerceAtLeast(0)
@@ -318,7 +321,7 @@ private fun SystemsView(
             HomeView.STORE, HomeView.STORE_GRID, HomeView.STORE_COUNTER,
             HomeView.COMIC, HomeView.COMIC_GRID, HomeView.COMIC_SPLASH)) {
         val actions = HomeActions(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
-            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch, onOpenThemes)
         when (view) {
             HomeView.NEON -> NeonHome(actions)
             HomeView.NEON_GRID -> NeonGridHome(actions)
@@ -334,7 +337,7 @@ private fun SystemsView(
     }
     if (view == HomeView.GOLD_GRID || view == HomeView.GOLD_VAULT) {
         val actions = HomeActions(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
-            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch, onOpenThemes)
         if (view == HomeView.GOLD_GRID) GoldGridHome(actions) else GoldVaultHome(actions)
         return
     }
@@ -345,6 +348,9 @@ private fun SystemsView(
     }
 
     if (view == HomeView.LIST) {
+        // B lands on Quick Start, the top of the list.
+        val listFirst = remember { FocusRequester() }
+        SideEffect { HomeToolbarFocus.first = listFirst }
         LazyColumn(Modifier.fillMaxSize(), state = rememberListSpot("home:list"), contentPadding = PaddingValues(vertical = 4.dp)) {
             if (empty) item {
                 GameCard(addTitle, addSub, SystemLook("+", Color(0xFF4CFF9A), Color(0xFF138A4F)), tile = "+",
@@ -356,6 +362,7 @@ private fun SystemsView(
                 GameCard(if (lastPlayed != null) "Quick Start: ${lastPlayed.label}" else "Quick Start",
                     lastPlayed?.let { systemName(it.system) } ?: sub,
                     lastPlayed?.let { lookFor(it.system.id) } ?: RECENT_LOOK, tile = "▶",
+                    focusRequester = listFirst,
                     onFocused = { onFocused(null, "▶ Quick Start", sub) }, onClick = onLastPlayed)
             }
             if (lastPlayed != null) item("recent") {
@@ -393,6 +400,11 @@ private fun SystemsView(
                 GameCard("Apps", "Emulators, browser and every other app", APPS_LOOK, tile = "APPS",
                     onFocused = { onFocused(null, "Apps", "Emulators, browser and every other app") }, onClick = onOpenApps)
             }
+            item("themes") {
+                GameCard("Themes", "Pick a theme set, Select cycles its views", THEMES_LOOK, tile = "◐",
+                    onFocused = { onFocused(null, "Themes", "Pick a theme set") },
+                    onClick = onOpenThemes)
+            }
             item("settings") {
                 GameCard("Settings", "Screen size, games folder, controller, look", SETTINGS_LOOK, tile = "⚙",
                     onFocused = { onFocused(null, "Settings", "Screen size, games folder, controller, look") },
@@ -414,7 +426,7 @@ private fun SystemsView(
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             ShortcutStrip(systems.isNotEmpty(), lastPlayed, recentCount, favoriteCount, emulatorCount, stripFocused,
-                onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, spotPair)
+                onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, onOpenThemes, spotPair)
             if (systems.isNotEmpty()) Carousel(systems, focusIndex, first, onFocusedOuter, onOpenSystem, onMenu,
                 quickGame = if (stripSpot == "quick") lastPlayed else null, onQuickGame = onLastPlayed,
                 showcase = stripSpot != null && !(stripSpot == "quick" && lastPlayed != null),
@@ -429,7 +441,7 @@ private fun SystemsView(
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
     // Shortcuts get their own strip of small icons along the top; the systems fill the grid below.
     ShortcutStrip(systems.isNotEmpty(), lastPlayed, recentCount, favoriteCount, emulatorCount, onFocused,
-        onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, spotPair)
+        onLastPlayed, onOpenRecent, onOpenFavorites, onRandom, onSearch, onOpenApps, onOpenSettings, onOpenThemes, spotPair)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
     // Everything fits on one screen where it can: with more systems than the chosen
     // columns x rows there are more rows (and, if icons would get too tiny, more columns),
@@ -605,11 +617,23 @@ private fun ShortcutStrip(
     onFocused: (id: String?, title: String, subtitle: String) -> Unit,
     onLastPlayed: () -> Unit, onOpenRecent: () -> Unit, onOpenFavorites: () -> Unit, onRandom: () -> Unit,
     onSearch: () -> Unit, onOpenApps: () -> Unit, onOpenSettings: () -> Unit,
+    onOpenThemes: () -> Unit = {},
     spotFocus: Pair<String?, FocusRequester>? = null,
 ) {
-    fun fr(key: String) = spotFocus?.takeIf { it.first == key }?.second
     // All shortcuts share the width evenly (no sideways scrolling); names shrink to fit.
-    val items = 2 + (if (hasSystems) 4 else 0) + (if (lastPlayed != null) 1 else 0)
+    val items = 3 + (if (hasSystems) 4 else 0) + (if (lastPlayed != null) 1 else 0)
+    // Focus wraps end to end along the strip, and B lands on its first button.
+    val stripFocus = rememberFocusRequesters(items)
+    SideEffect { HomeToolbarFocus.first = stripFocus.firstOrNull() }
+    var stripIdx = 0
+    fun fr(key: String): FocusRequester {
+        val i = stripIdx++
+        val r = spotFocus?.takeIf { it.first == key }?.second ?: stripFocus[i]
+        if (i == 0) HomeToolbarFocus.first = r
+        return r
+    }
+    fun wrapL(): FocusRequester? = if (stripIdx == 1) stripFocus.lastOrNull() else null
+    fun wrapR(): FocusRequester? = if (stripIdx == items) stripFocus.firstOrNull() else null
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val w = maxWidth / items
         val badge = maxOf(recentCount, favoriteCount, emulatorCount).toString()
@@ -625,27 +649,30 @@ private fun ShortcutStrip(
             if (hasSystems) {
                 val sub = lastPlayed?.let { systemName(it.system) } ?: "Play any game once, then this jumps right back in"
                 val look = lastPlayed?.let { lookFor(it.system.id) } ?: RECENT_LOOK
-                Bubble(SystemLook("▶", look.top, look.bottom), "Quick Start", focusRequester = fr("quick"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                Bubble(SystemLook("▶", look.top, look.bottom), "Quick Start", focusRequester = fr("quick"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                     onFocused = { onFocused(null, "▶ Quick Start" + (lastPlayed?.let { ": ${it.label}" } ?: ""), sub) },
                     onClick = onLastPlayed)
             }
-            if (lastPlayed != null) Bubble(RECENT_LOOK, "Recent", focusRequester = fr("recent"), badge = "$recentCount", size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+            if (lastPlayed != null) Bubble(RECENT_LOOK, "Recent", focusRequester = fr("recent"), wrapLeft = wrapL(), wrapRight = wrapR(), badge = "$recentCount", size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                 onFocused = { onFocused(null, "🕘 Recently played", "Your last $recentCount different games") },
                 onClick = onOpenRecent)
             if (hasSystems) {
-                Bubble(SEARCH_LOOK, "Search", focusRequester = fr("search"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                Bubble(SEARCH_LOOK, "Search", focusRequester = fr("search"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                     onFocused = { onFocused(null, "🔍 Search games", "Find any game across all systems") },
                     onClick = onSearch)
-                Bubble(FAVORITES_LOOK, "Favorites", focusRequester = fr("favorites"), badge = "$favoriteCount", size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                Bubble(FAVORITES_LOOK, "Favorites", focusRequester = fr("favorites"), wrapLeft = wrapL(), wrapRight = wrapR(), badge = "$favoriteCount", size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                     onFocused = { onFocused(null, "★ Favorites", "$favoriteCount games from every system") },
                     onClick = onOpenFavorites)
-                Bubble(RANDOM_LOOK, "Random", focusRequester = fr("random"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                Bubble(RANDOM_LOOK, "Random", focusRequester = fr("random"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                     onFocused = { onFocused(null, "🎲 Random game", "Picks any game from any system") },
                     onClick = onRandom)
             }
-            Bubble(APPS_LOOK, "Apps", focusRequester = fr("emulators"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+            Bubble(APPS_LOOK, "Apps", focusRequester = fr("emulators"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                 onFocused = { onFocused(null, "Apps", "Emulators, browser and every other app") }, onClick = onOpenApps)
-            Bubble(SETTINGS_LOOK, "Settings", focusRequester = fr("settings"), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+            Bubble(THEMES_LOOK, "Themes", focusRequester = fr("themes"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
+                onFocused = { onFocused(null, "Themes", "Pick a theme set") },
+                onClick = onOpenThemes)
+            Bubble(SETTINGS_LOOK, "Settings", focusRequester = fr("settings"), wrapLeft = wrapL(), wrapRight = wrapR(), size = s, labelWidth = w, labelSize = ls, vPad = v, reserveBadgeRoom = true,
                 onFocused = { onFocused(null, "Settings", "Screen size, games folder, controller, look") },
                 onClick = onOpenSettings)
         }
