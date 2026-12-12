@@ -346,7 +346,7 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putBoolean("touchCloseItems", v).apply()
 
     /** Play the short intro when Taco Launcher starts. */
-    /** Download cover pictures for games (needs the internet the first time each one shows). */
+    /** Show game artwork you scraped or picked. Scraping itself is opt-in in Settings. */
     var boxArt: Boolean
         get() = prefs.getBoolean("boxArt", true)
         set(v) = prefs.edit().putBoolean("boxArt", v).apply()
@@ -458,11 +458,6 @@ class Settings(context: Context) {
     var gameSort: String
         get() = prefs.getString("gameSort", "az").takeIf { it in setOf("az", "recent", "playtime", "favorites") } ?: "az"
         set(v) = prefs.edit().putString("gameSort", v).apply()
-
-    /** Fall back to gameplay screenshots (Named_Snaps) when a box cover isn't available. */
-    var boxArtSnapFallback: Boolean
-        get() = prefs.getBoolean("boxArtSnapFallback", true)
-        set(v) = prefs.edit().putBoolean("boxArtSnapFallback", v).apply()
 
     /** Fill square grid tiles edge-to-edge by cropping box art instead of letterboxing. */
     var boxArtCrop: Boolean

@@ -89,7 +89,6 @@ val ICON_COLORS = listOf(
 object Custom {
     private var prefs: SharedPreferences? = null
     private var dir: File? = null
-    private var assets: android.content.res.AssetManager? = null
     val version = mutableIntStateOf(0)
     // Opened pictures, newest kept; old ones are let go so lots of big pictures can't use up memory.
     private val images = object : LinkedHashMap<String, ImageBitmap?>(32, 0.75f, true) {
@@ -100,7 +99,7 @@ object Custom {
         if (prefs != null) return
         prefs = context.getSharedPreferences("taco_custom", Context.MODE_PRIVATE)
         dir = context.filesDir
-        assets = context.applicationContext.assets
+        Artwork.init(context)
         runCatching { moveOldPictures() }
     }
 
@@ -194,104 +193,97 @@ object Custom {
 
     fun backgroundFile() = File(dir, "background.jpg")
 
-    /** The picture this console shows in the grid and list views: the first one that's turned on. */
+    /**
+     * The CONSOLE slot picture: the first of your own console pictures that is
+     * turned on. Taco Launcher ships no console art, so this is null until you
+     * add your own, and views show the plain text tile instead.
+     */
     fun icon(id: String): ImageBitmap? {
         read()
         return carouselKeys(id).firstNotNullOfOrNull { picImage(id, it) }
     }
 
-    /** Show each console's logo (assets/logos/<id>.webp) on the small icons instead of its first picture. */
-    var smallLogos: Boolean
-        get() { read(); return p().getBoolean("smallLogos", true) }
-        set(v) { p().edit().putBoolean("smallLogos", v).apply(); changed() }
+    /** The SYSTEM_LOGO slot picture, only one you picked yourself. Never a console picture. */
+    fun logo(id: String): ImageBitmap? {
+        read()
+        return Artwork.systemImage(ArtSlot.SYSTEM_LOGO, id)
+    }
 
-    private val logoImages = HashMap<String, ImageBitmap?>()
-
-    /** The console's logo, white on a clear square (null if there isn't one). */
-    fun logo(id: String): ImageBitmap? = synchronized(logoImages) {
-        logoImages.getOrPut(id) {
-            runCatching {
-                assets?.open("logos/$id.webp")?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
-            }.getOrNull()
-        }
+    /** The CONTROLLER slot picture, only one you picked yourself. Never a console picture. */
+    fun controller(id: String): ImageBitmap? {
+        read()
+        return Artwork.systemImage(ArtSlot.CONTROLLER, id)
     }
 
     /**
-     * The picture for the small icons (Small view, list, side bar): the console's logo when that's on,
-     * unless you put one of your own pictures first, which always wins. Otherwise the usual [icon].
+     * The picture for the small icons (Small view, list, side bar): the
+     * SYSTEM_LOGO slot only. When you have not picked a logo the view shows
+     * its plain text tile; a console or controller picture is never used here.
      */
-    fun smallIcon(id: String): ImageBitmap? {
-        read()
-        if (smallLogos && carouselKeys(id).firstOrNull()?.startsWith("u:") != true) logo(id)?.let { return it }
-        return icon(id)
+    fun smallIcon(id: String): ImageBitmap? = logo(id)
+
+    /** Saves a picture you picked into a system slot (logo or controller). Error text or null. */
+    fun setSystemArt(context: Context, slot: ArtSlot, id: String, uri: Uri): String? {
+        if (!Artwork.ready) Artwork.init(context)
+        val err = savePicture(context, uri, Artwork.systemFile(slot, id), maxSide = 1024, square = false)
+        if (err == null) { Artwork.changed(); changed() }
+        return err
     }
 
-    // ---- Console pictures -------------------------------------------------------------------
-    // Each console has the pictures that come with the app (assets/consoles/<id>/*.webp, used
-    // under their Creative Commons license, credit in About) plus up to [MAX_OWN_PICTURES] of
-    // your own (files in art/<id>/). Every picture has a key: "b:<asset name>" for built-in
-    // ones and "u:<file name>" for yours. You can turn any of them off and change their order.
+    fun clearSystemArt(slot: ArtSlot, id: String) {
+        if (Artwork.ready) Artwork.systemFile(slot, id).delete()
+        Artwork.changed(); changed()
+    }
+
+    fun hasSystemArt(slot: ArtSlot, id: String): Boolean {
+        read()
+        return when (slot) {
+            ArtSlot.CONSOLE -> ownNames(id).isNotEmpty()
+            else -> Artwork.hasSystemArt(slot, id)
+        }
+    }
+
+    // ---- Console pictures (the CONSOLE slot) ------------------------------------------------
+    // Taco Launcher ships no console art. Each console holds up to [MAX_OWN_PICTURES] of your
+    // own console pictures (files in art/<id>/, key "u:<file name>"). You can turn any of them
+    // off and change their order; the ones that are on take turns on the carousel.
 
     /** One console picture, as shown in the picture settings. */
     data class ConsolePic(val key: String, val builtIn: Boolean, val on: Boolean, val number: Int) {
-        val label get() = if (builtIn) "Built-in picture $number" else "Your picture $number"
+        val label get() = "Your console picture $number"
     }
 
     const val MAX_OWN_PICTURES = 10
 
     fun ownDir(id: String) = File(dir, "art/$id")
 
-    private val builtInNames = HashMap<String, List<String>>()
-    private val builtInImages = HashMap<String, ImageBitmap?>()
-
-    private fun builtInNamesFor(id: String): List<String> = synchronized(builtInNames) {
-        builtInNames.getOrPut(id) {
-            val a = assets ?: return@getOrPut emptyList()
-            runCatching { (a.list("consoles/$id") ?: emptyArray()).filter { it.endsWith(".webp") }.sorted() }
-                .getOrDefault(emptyList())
-        }
-    }
-
     private fun ownNames(id: String): List<String> =
         (ownDir(id).listFiles()?.filter { it.isFile && it.name.endsWith(".png") }?.map { it.name } ?: emptyList()).sorted()
 
     fun ownPictureCount(id: String): Int { read(); return ownNames(id).size }
-    fun builtInCount(id: String): Int = builtInNamesFor(id).size
 
     private fun offKeys(id: String): Set<String> = p().getStringSet("artOff_$id", emptySet())!!.toSet()
     private fun savedOrder(id: String): List<String> =
         p().getString("artOrder_$id", "")!!.split('\n').filter { it.isNotBlank() }
 
-    /** Every picture for a console, in your order (yours first, then the built-in ones, unless you moved them). */
+    /** Every console picture you added for a console, in your order. */
     fun pictures(id: String): List<ConsolePic> {
         read()
         val own = ownNames(id).mapIndexed { i, n -> "u:$n" to i + 1 }
-        val built = builtInNamesFor(id).mapIndexed { i, n -> "b:$n" to i + 1 }
-        val all = (own + built).toMap()
+        val all = own.toMap()
         val saved = savedOrder(id).filter { it in all }
         val keys = saved + all.keys.filter { it !in saved }
         val off = offKeys(id)
-        return keys.map { k -> ConsolePic(k, k.startsWith("b:"), k !in off, all.getValue(k)) }
+        return keys.map { k -> ConsolePic(k, false, k !in off, all.getValue(k)) }
     }
 
     /** The keys of the pictures that are turned on, in order: these take turns on the carousel. */
     fun carouselKeys(id: String): List<String> = pictures(id).filter { it.on }.map { it.key }
 
-    /** Opens one picture (null if it can't be read; the console then shows its plain icon). */
+    /** Opens one console picture (null if it cannot be read; the text tile shows instead). */
     fun picImage(id: String, key: String): ImageBitmap? {
         read()
-        return when {
-            key.startsWith("u:") -> image(File(ownDir(id), key.removePrefix("u:")), trim = true)
-            key.startsWith("b:") -> synchronized(builtInImages) {
-                builtInImages.getOrPut("$id/$key") {
-                    runCatching {
-                        assets?.open("consoles/$id/${key.removePrefix("b:")}")?.use { BitmapFactory.decodeStream(it) }
-                            ?.asImageBitmap()
-                    }.getOrNull()
-                }
-            }
-            else -> null
-        }
+        return if (key.startsWith("u:")) image(File(ownDir(id), key.removePrefix("u:")), trim = true) else null
     }
 
     fun setPictureOn(id: String, key: String, on: Boolean) {
@@ -327,7 +319,7 @@ object Custom {
     }
 
     fun removeOwnPicture(id: String, key: String) {
-        if (!key.startsWith("u:")) return  // built-in pictures can only be turned off
+        if (!key.startsWith("u:")) return
         File(ownDir(id), key.removePrefix("u:")).delete()
         p().edit().putStringSet("artOff_$id", offKeys(id) - key)
             .putString("artOrder_$id", savedOrder(id).filter { it != key }.joinToString("\n")).apply()
@@ -555,10 +547,12 @@ fun savePicture(context: Context, uri: Uri, out: File, maxSide: Int, square: Boo
     // A picture with see-through parts (a cut-out PNG) is kept whole and its transparency
     // kept, so it shows as just the object. Ordinary photos are cropped to a square as before.
     val seeThrough = bitmap.hasAlpha() && hasTransparentPixels(bitmap)
-    val result = if (square && !seeThrough) {
+    val cropped = if (square && !seeThrough) {
         val s = min(bitmap.width, bitmap.height)
         Bitmap.createBitmap(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s)
     } else bitmap
+    // Trim see-through borders on import so every picture fills its tile the same way.
+    val result = trimSeeThroughEdges(cropped)
     return runCatching {
         out.parentFile?.mkdirs()
         FileOutputStream(out).use {

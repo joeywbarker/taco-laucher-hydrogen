@@ -1026,7 +1026,7 @@ private fun ColumnScope.Carousel(
         ) { i ->
             val (s, g) = systems[i.coerceIn(0, n - 1)]
             val look = lookFor(s.id)
-            // Built-in console art: while you rest on a console, its pictures slowly take turns,
+            // Your console pictures: while you rest on a console, they slowly take turns,
             // dissolving into each other. Which ones, and their order, is up to you (Pictures in
             // the console's menu, or Settings > Console pictures). Each one opens only when shown.
             val keys = Custom.carouselKeys(s.id)
@@ -1082,7 +1082,7 @@ private fun QuickStartPicture(game: Game, w: Dp, h: Dp, nameMax: Float) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cover = rememberBoxArt(context, game)
     val look = lookFor(game.system.id)
-    val img = cover ?: Custom.icon(game.system.id)
+    val img = cover
     val density = androidx.compose.ui.platform.LocalDensity.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("▶ Play again", color = TextDim, fontSize = 13.sp, maxLines = 1, modifier = Modifier.height(18.dp))

@@ -1,6 +1,5 @@
 package com.pockettaco.salsa.ui
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pockettaco.salsa.ArtSlot
 import com.pockettaco.salsa.Custom
 import com.pockettaco.salsa.FocusKick
 import com.pockettaco.salsa.MainActivity
@@ -39,9 +39,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Everything about one console's pictures: see them all, turn any off, change the order,
- * add up to 10 of your own and remove those. Works with just the D-pad and A/B.
- * Put it inside a scrolling column.
+ * Artwork for one console, by typed slot: system logo, controller picture, and
+ * up to 10 console pictures of your own (see them all, turn any off, change
+ * the order). Taco Launcher ships no art, so an empty slot shows the plain
+ * text tile. Works with just the D-pad and A/B. Put it inside a scrolling
+ * column, which keeps it above the Taco Line.
  */
 @Composable
 fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit) {
@@ -51,6 +53,7 @@ fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit
     var selected by remember(id) { mutableStateOf<String?>(null) }
     var confirmRemove by remember(id) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var note by remember(id) { mutableStateOf<String?>(null) }
 
     // B goes from one picture's choices back to the list (then the usual B after that).
     if (selected != null) DisposableEffect(Unit) {
@@ -83,7 +86,22 @@ fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit
                 if (full > 0) add("$full didn't fit: each console holds ${Custom.MAX_OWN_PICTURES} of your own. Remove one to make room.")
                 if (error != null) add(error!!)
             }.joinToString(" ")
-            if (msg.isNotEmpty()) Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+            if (msg.isNotEmpty()) note = msg
+        }
+    }
+
+
+    var pickingSlot by remember(id) { mutableStateOf<ArtSlot?>(null) }
+    val slotPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val slot = pickingSlot
+        pickingSlot = null
+        if (uri != null && slot != null) {
+            busy = true
+            scope.launch {
+                val err = withContext(Dispatchers.IO) { Custom.setSystemArt(activity, slot, id, uri) }
+                busy = false
+                note = err ?: "${slot.label} saved for $id."
+            }
         }
     }
 
@@ -102,29 +120,58 @@ fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit
         if (pick == null) {
             val own = pics.count { !it.builtIn }
             val onCount = pics.count { it.on }
-            Text("Pictures for $name", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text("Artwork for $name", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp))
-            Text("The pictures that are on take turns on the carousel, in this order. The first one that's on is " +
-                "also the console's icon in the other views. If you turn them all off, the console shows its plain " +
-                "colored circle with its name. Press A on a picture to turn it off, move it or remove it.",
+            Text("Taco Launcher ships no artwork. Each slot below is separate: a logo is never used as a " +
+                "console picture, and a controller picture never stands in for either. An empty slot shows " +
+                "the plain tile with the system's short name.",
+                color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            if (note != null) Text(note!!, color = Color(0xFF8FD3FF), fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            for (slot in listOf(ArtSlot.SYSTEM_LOGO, ArtSlot.CONTROLLER)) {
+                val has = Custom.hasSystemArt(slot, id)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SystemArtTile(slot, id, Modifier.size(56.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(slot.label, color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (has) "Your picture" else "None yet, plain tile shows",
+                            color = TextDim, fontSize = 12.sp)
+                    }
+                }
+                GameCard(if (has) "Change ${slot.label.lowercase()}" else "Pick a ${slot.label.lowercase()}",
+                    "Choose any image from your phone", look, tile = "+") {
+                    if (!busy) {
+                        pickingSlot = slot
+                        runCatching { slotPicker.launch(arrayOf("image/*")) }
+                            .onFailure { note = "Couldn't open the file browser." }
+                    }
+                }
+                if (has) GameCard("Remove ${slot.label.lowercase()}", "Back to the plain tile",
+                    SETTINGS_LOOK, tile = "✕") { Custom.clearSystemArt(slot, id); note = "${slot.label} removed." }
+            }
+            Text("Console pictures", color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Text("The console pictures that are on take turns on the carousel, in this order. Press A on a " +
+                "picture to turn it off, move it or remove it.",
                 color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             Text("$onCount of ${pics.size} on · $own of ${Custom.MAX_OWN_PICTURES} of your own",
                 color = Color(0xFF8FD3FF), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
             GameCard(
-                if (busy) "Adding pictures…" else "Add your own pictures",
+                if (busy) "Adding pictures…" else "Add your own console pictures",
                 if (own >= Custom.MAX_OWN_PICTURES) "Full (${Custom.MAX_OWN_PICTURES}). Remove one of yours to add another."
                 else "Pick one or several from any folder. See-through PNGs stay see-through.",
                 look, tile = "+", focusRequester = first,
             ) {
                 if (busy) return@GameCard
-                if (own >= Custom.MAX_OWN_PICTURES) Toast.makeText(activity,
-                    "This console already has ${Custom.MAX_OWN_PICTURES} of your pictures. Remove one first.",
-                    Toast.LENGTH_LONG).show()
+                if (own >= Custom.MAX_OWN_PICTURES) note =
+                    "This console already has ${Custom.MAX_OWN_PICTURES} of your pictures. Remove one first."
                 else runCatching { picker.launch(arrayOf("image/*")) }.onFailure {
-                    Toast.makeText(activity, "Couldn't open the file browser.", Toast.LENGTH_LONG).show()
+                    note = "Couldn't open the file browser."
                 }
             }
-            if (pics.isEmpty()) Text("No pictures yet. Add your own above.", color = TextDim, fontSize = 13.sp,
+            if (pics.isEmpty()) Text("No console pictures yet. Add your own above, or leave the plain tile.", color = TextDim, fontSize = 13.sp,
                 modifier = Modifier.padding(16.dp))
             pics.forEachIndexed { i, pic ->
                 PictureCard(
@@ -176,8 +223,7 @@ fun ConsolePicturesEditor(activity: MainActivity, id: String, onDone: () -> Unit
                 if (!pick.builtIn) GameCard("Remove this picture…", "Asks first", DANGER_PIC_LOOK, tile = "✕") {
                     confirmRemove = true
                 }
-                else Text("Built-in pictures can't be deleted, only turned off.", color = TextDim, fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp))
+
                 GameCard("Back to all pictures", null, SETTINGS_LOOK, tile = "←") { selected = null }
             }
         }
@@ -240,15 +286,17 @@ fun ConsolePicturesPage(activity: MainActivity) {
         return
     }
     SlideshowSettings()
-    SettingHeader("Pictures for each console",
-        "Pick a console to see all its pictures, turn some off, change their order, or add your own. " +
+    SettingHeader("Artwork for each console",
+        "Pick a console to set its logo, controller picture and console pictures. Nothing ships with the app. " +
             "You can also get here from the home screen: press Start on a console, then Pictures.")
     SYSTEMS.forEach { s ->
         val pics = Custom.pictures(s.id)
         val off = pics.count { !it.on }
         val own = pics.count { !it.builtIn }
+        val logo = if (Custom.hasSystemArt(ArtSlot.SYSTEM_LOGO, s.id)) "logo ✓" else "no logo"
+        val pad = if (Custom.hasSystemArt(ArtSlot.CONTROLLER, s.id)) "controller ✓" else "no controller"
         GameCard(systemName(s),
-            "${pics.size} pictures" + (if (own > 0) " · $own yours" else "") + (if (off > 0) " · $off off" else ""),
+            "$logo · $pad · ${pics.size} console pictures" + (if (off > 0) " · $off off" else ""),
             lookFor(s.id), tile = lookFor(s.id).short, image = Custom.icon(s.id)) { chosen = s.id }
     }
 }

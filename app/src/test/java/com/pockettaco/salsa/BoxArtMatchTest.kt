@@ -52,11 +52,49 @@ class BoxArtMatchTest {
     fun supportedSystems() {
         assertTrue(BoxArt.supports("gba"))
         assertTrue(BoxArt.supports("psx"))
-        // Known gaps today: arcade file names are short codes, and Switch and
-        // Neo Geo have no collection mapping yet. The artwork overhaul revisits these.
-        assertFalse(BoxArt.supports("arcade"))
+        assertTrue(BoxArt.supports("neogeo"))
+        assertTrue(BoxArt.supports("arcade"))
+        // libretro-thumbnails has no Switch collection, so Switch stays unsupported.
         assertFalse(BoxArt.supports("switch"))
-        assertFalse(BoxArt.supports("neogeo"))
+        assertFalse(BoxArt.supports("switch2"))
+    }
+
+    @Test
+    fun theIsNormalised() {
+        assertEquals("legendofzelda", BoxArt.plain("The Legend of Zelda (USA)"))
+        assertEquals("legendofzelda", BoxArt.plain("Legend of Zelda, The (USA)"))
+        assertEquals(
+            "Legend of Zelda, The (USA)",
+            BoxArt.closest("The Legend of Zelda (USA)", listOf("Legend of Zelda, The (USA)")),
+        )
+    }
+
+    @Test
+    fun discNumbersAndRomanNumeralsAreNormalised() {
+        assertEquals("finalfantasy7", BoxArt.plain("Final Fantasy VII (Disc 1)"))
+        assertEquals("finalfantasy7", BoxArt.plain("Final Fantasy 7 (USA)"))
+        assertEquals(
+            "Final Fantasy VII (USA)",
+            BoxArt.closest("Final Fantasy 7 (Disc 2)", listOf("Final Fantasy VII (USA)")),
+        )
+        assertEquals("megaman2", BoxArt.plain("Mega Man II (USA)"))
+    }
+
+    @Test
+    fun subtitleDifferenceMatchesOnlyWhenUnambiguous() {
+        val one = listOf("Chrono Trigger - Special Edition (USA)")
+        assertEquals(one[0], BoxArt.closest("Chrono Trigger: Director's Cut (USA)", one))
+        val two = listOf("Game - Part One (USA)", "Game - Part Two (USA)")
+        assertNull(BoxArt.closest("Game: Something Else (USA)", two))
+    }
+
+    @Test
+    fun arcadeShortCodesResolveToFullTitles() {
+        assertEquals("Pac-Man", BoxArt.ARCADE_ALIASES["pacman"])
+        assertEquals(
+            "Metal Slug (World)",
+            BoxArt.closest(BoxArt.ARCADE_ALIASES.getValue("mslug"), listOf("Metal Slug (World)")),
+        )
     }
 
     @Test

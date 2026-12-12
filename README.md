@@ -112,9 +112,15 @@ attached to a release. To build locally, open the project in Android Studio, or 
 | `ProBilling.kt` / `ui/TacoProDialog.kt` | The optional Taco Pro upgrade. |
 | `Backup.kt` | Backup & restore. |
 
-## Console art
+## Artwork
 
-The console and controller pictures shown on the home screen are Creative Commons artwork, released by their artist for RetroArch, and are used under that license. They are not changed apart from being resized and converted to WebP.
+Taco Launcher ships no game or system artwork. A library with no art shows a
+plain tile with each system's short name on its colours. Artwork is opt-in:
+Settings, Artwork, "Scrape my library" downloads box art, title screens and
+screenshots from libretro-thumbnails for the games in your own library only,
+each into its own slot. System logos and console and controller pictures are
+images you pick yourself, per system, and slots are never substituted for
+each other.
 
 ## Not affiliated
 
