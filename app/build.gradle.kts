@@ -77,4 +77,10 @@ dependencies {
     implementation("com.android.billingclient:billing-ktx:8.0.0")
     implementation("com.google.android.play:app-update:2.1.0")
     implementation("com.google.android.play:app-update-ktx:2.1.0")
+
+    // Plain JVM unit tests for the pure logic (names, ROM sorting, placement maths,
+    // backup format, settings defaults). org.json is stubbed in the Android jar used
+    // by unit tests, so the real library is added for the backup round-trip test.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -66,6 +66,16 @@ object RetroArchPlacement {
      * Used both to tell RetroArch and to draw the little previews.
      */
     fun pictureRect(layout: Layout, w: Float, h: Float, covered: Float, spotCenterY: Float, shape: Float): android.graphics.RectF {
+        val r = pictureFractions(layout, w, h, covered, spotCenterY, shape)
+        return android.graphics.RectF(r.left, r.top, r.right, r.bottom)
+    }
+
+    /**
+     * The pure maths behind [pictureRect], as shares of the screen. In Taco mode the
+     * bottom share never goes past 1 minus covered, so no part of the game picture
+     * is rendered under the Pocket Taco.
+     */
+    fun pictureFractions(layout: Layout, w: Float, h: Float, covered: Float, spotCenterY: Float, shape: Float): FloatRect {
         val free = h * (1f - covered)
         return when (layout) {
             Layout.TALL -> {
@@ -74,14 +84,16 @@ object RetroArchPlacement {
                 var pw = ph * 3f / 4f
                 if (pw > w) { pw = w; ph = pw * 4f / 3f }
                 val left = (w - pw) / 2f
-                android.graphics.RectF(left / w, 0f, (left + pw) / w, ph / h)
+                FloatRect(left / w, 0f, (left + pw) / w, ph / h)
             }
             else -> {
-                val picH = minOf(w / shape, h)
+                // Cap the height at the visible area: a tall picture (DS, 3DS) must not
+                // run under the Taco just because it is narrower than the screen.
+                val picH = minOf(w / shape, free)
                 val top = if (layout == Layout.TOP) 0f
                 // Never lower than the Taco's edge: the bottom of the picture stays above it.
                 else (spotCenterY - picH / 2f).coerceIn(0f, (free - picH).coerceAtLeast(0f))
-                android.graphics.RectF(0f, top / h, 1f, (top + picH) / h)
+                FloatRect(0f, top / h, 1f, (top + picH) / h)
             }
         }
     }
