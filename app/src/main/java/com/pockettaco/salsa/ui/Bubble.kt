@@ -110,8 +110,9 @@ fun Bubble(
                         modifier = Modifier.fillMaxSize())
                 } else {
                     Text(look.short, color = Color.White, fontWeight = FontWeight.Black,
-                        // Grows and shrinks with the icon (19 at the normal 76 size).
-                        fontSize = (size.value * (if (look.short.length > 3) 0.2f else 0.25f)).coerceIn(9f, 40f).sp)
+                        // One line, shrunk to fit the circle (2600 and friends never wrap or clip).
+                        fontSize = with(density) { fitFont(look.short, size * 0.78f, size.value * 0.25f, 7f).dp.toSp() },
+                        maxLines = 1, softWrap = false)
                 }
                 // Glossy highlight across the top half.
                 Box(Modifier.fillMaxSize().background(
@@ -220,7 +221,7 @@ fun GameCard(
                 else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.04f)))
             )
             .border(if (focused || highlight) 2.dp else 1.dp,
-                if (highlight) Color(0xFFFFD25A) else if (focused) Color.White else Color.White.copy(alpha = 0.08f), shape)
+                if (highlight) Color(0xFFFFD25A) else if (focused) (if (goldLook) Gold.Bright else Color.White) else Color.White.copy(alpha = 0.08f), shape)
             .combinedClickable(
                 remember { MutableInteractionSource() }, indication = null,
                 onLongClick = com.pockettaco.salsa.TouchControls.gateHold(onLongClick?.let { fn ->
@@ -239,7 +240,11 @@ fun GameCard(
         ) {
             if (image != null) Image(image, contentDescription = title, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
-            else Text(tile, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+            else Text(tile, color = Color.White, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+                // Shrunk to fit the tile on one line (2600 used to wrap and clip here).
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    fitFont(tile, 34.dp, 18f, 8f).dp.toSp()
+                })
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -291,7 +296,7 @@ fun GameTile(
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
                 .background(Brush.linearGradient(listOf(look.top, look.bottom)))
-                .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.2f), shape),
+                .border(if (focused) 3.dp else 1.dp, if (focused) (if (goldLook) Gold.Bright else Color.White) else Color.White.copy(alpha = 0.2f), shape),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) Image(

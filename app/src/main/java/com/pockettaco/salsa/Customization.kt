@@ -18,34 +18,57 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * How the home screen is laid out. Each one is a whole different way of looking at your consoles,
- * not just a colour change. Select on the controller steps through all of them, across every theme.
+ * How the home screen is laid out. Each theme set owns exactly three views, all drawn in that
+ * set's own style. Select on the controller cycles the three views of the current set only;
+ * it never changes the theme. The theme itself is chosen in Settings, Themes.
+ * BIG is kept only so old saved values can be migrated to the icon grid.
  */
 enum class HomeView(val label: String) {
-    CAROUSEL("Carousel"), BIG("Big icons"), SMALL("Small icons"), LIST("List"), GOLD("Side list"),
-    NEON("Neon rings"), STORE("Rental shelf"), COMIC("Comic page"),
+    LIST("List"), SMALL("Icon grid"), CAROUSEL("Showcase"), BIG("Big icons"),
+    GOLD("Side list"), GOLD_GRID("Gold grid"), GOLD_VAULT("Vault showcase"),
+    NEON("Neon rings"), NEON_GRID("Cabinet grid"), NEON_LIST("Marquee list"),
+    STORE("Rental shelf"), STORE_GRID("Rental grid"), STORE_COUNTER("Counter pick"),
+    COMIC("Comic page"), COMIC_GRID("Panel grid"), COMIC_SPLASH("Splash panel"),
+}
+
+/** The next view inside the same theme set, wrapping after the third. Never crosses sets. */
+fun nextHomeView(theme: Theme, current: HomeView): HomeView {
+    val views = theme.views
+    val i = views.indexOf(current)
+    return views[(i + 1).mod(views.size)]
 }
 
 /**
- * The overall look of Taco Launcher. Black & Gold, Neon Arcade, Video Store and Saturday Comics each
- * have their own home screen layout; Classic has four. Black & Gold is the default.
+ * Which view a theme shows for a saved value. A view belonging to the theme is kept (each set
+ * remembers its own), the old Classic big-icons grid becomes the icon grid, and anything else
+ * (missing, unknown, or a view from another set) falls back to the set's first view.
+ */
+fun migratedHomeView(theme: Theme, stored: String?): HomeView {
+    val v = runCatching { HomeView.valueOf(stored ?: "") }.getOrNull() ?: return theme.views.first()
+    if (v == HomeView.BIG) return if (theme == Theme.CLASSIC) HomeView.SMALL else theme.views.first()
+    return if (v in theme.views) v else theme.views.first()
+}
+
+/**
+ * The overall look of Taco Launcher: five theme sets, each with three home views in its own
+ * style. Black & Gold is the default.
  */
 enum class Theme(val label: String, val about: String, val views: List<HomeView>) {
     GOLD("Black & Gold",
-        "Gold on black, calm and easy to read. Consoles down the left, the selected console's games on the right.",
-        listOf(HomeView.GOLD)),
+        "Gold on black, calm and easy to read. Side list, gold grid and vault showcase. Select cycles the three views.",
+        listOf(HomeView.GOLD, HomeView.GOLD_GRID, HomeView.GOLD_VAULT)),
     NEON("Neon Arcade",
-        "Flashy arcade neon. Glowing rings to pick a console, a glowing strip of covers, and neon buttons over a grid floor.",
-        listOf(HomeView.NEON)),
+        "Flashy arcade neon. Glowing rings, a cabinet grid and a marquee list over a grid floor. Select cycles the three views.",
+        listOf(HomeView.NEON, HomeView.NEON_GRID, HomeView.NEON_LIST)),
     VIDEO_STORE("Video Store",
-        "A 90s rental shop. Ticket-stub console tabs, a shelf of tapes, big colourful buttons and a now playing counter.",
-        listOf(HomeView.STORE)),
+        "A 90s rental shop. Rental shelf, VHS box grid and counter pick. Select cycles the three views.",
+        listOf(HomeView.STORE, HomeView.STORE_GRID, HomeView.STORE_COUNTER)),
     COMIC("Saturday Comics",
-        "A 90s comic book. A cartoon title banner, chunky console buttons, a grid of covers and a tab bar along the bottom.",
-        listOf(HomeView.COMIC)),
+        "A 90s comic book. Comic page, panel grid and splash panel. Select cycles the three views.",
+        listOf(HomeView.COMIC, HomeView.COMIC_GRID, HomeView.COMIC_SPLASH)),
     CLASSIC("Classic",
-        "Bright coloured console icons over a softly moving glow. Pick a background colour or your own picture.",
-        listOf(HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)),
+        "Bright coloured console icons over a softly moving glow. List, icon grid and showcase. Select cycles the three views.",
+        listOf(HomeView.LIST, HomeView.SMALL, HomeView.CAROUSEL)),
 }
 
 /** How a system's game list looks. Select on the controller steps through these. */
@@ -125,13 +148,9 @@ object Custom {
         }
         set(v) { p().edit().putString("theme", v.name).apply(); changed() }
 
-    /** The layout for the current theme. A layout the theme doesn't offer falls back to its first one. */
+    /** The current theme's remembered view. Each set keeps its own under view_<THEME>. */
     var homeView: HomeView
-        get() {
-            val t = theme
-            val v = runCatching { HomeView.valueOf(p().getString("view_${t.name}", "")!!) }.getOrNull()
-            return if (v != null && v in t.views) v else t.views.first()
-        }
+        get() = migratedHomeView(theme, p().getString("view_${theme.name}", null))
         set(v) { val t = theme; if (v in t.views) { p().edit().putString("view_${t.name}", v.name).apply(); changed() } }
 
     /** How many icons across and down the home screen grid shows (per view); icons resize to fit. */
@@ -139,23 +158,11 @@ object Custom {
     fun gridRows(v: HomeView): Int { read(); return p().getInt("rows_${v.name}", 3) }
     fun setGridColumns(v: HomeView, n: Int) { p().edit().putInt("cols_${v.name}", n.coerceIn(GRID_COLS)).apply(); changed() }
     fun setGridRows(v: HomeView, n: Int) { p().edit().putInt("rows_${v.name}", n.coerceIn(GRID_ROWS)).apply(); changed() }
-    /** When on, Select no longer switches the view (home and game lists). */
-    var viewLocked: Boolean
-        get() { read(); return p().getBoolean("viewLocked", false) }
-        set(v) { p().edit().putBoolean("viewLocked", v).apply(); changed() }
-
     val GRID_COLS = 2..8
     val GRID_ROWS = 1..6
 
-    /** Select: the next look, moving on to the next theme after this theme's last layout. */
-    fun nextView() {
-        // Every theme and layout in one loop, so each press is a whole new look.
-        val all = Theme.entries.flatMap { t -> t.views.map { t to it } }
-        val i = all.indexOf(theme to homeView)
-        val (t, v) = all[(i + 1) % all.size]
-        if (t != theme) theme = t
-        homeView = v
-    }
+    /** Select: the next view inside the current theme set only. The theme never changes here. */
+    fun nextView() { homeView = nextHomeView(theme, homeView) }
 
     fun gameView(id: String): GameView {
         read(); return runCatching { GameView.valueOf(p().getString("gview_$id", "LIST")!!) }.getOrDefault(GameView.LIST)

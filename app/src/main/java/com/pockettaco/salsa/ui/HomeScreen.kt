@@ -125,7 +125,7 @@ fun HomeScreen(
             }
             true
         }
-        val select: () -> Boolean = { if (panel == null && !Custom.viewLocked) Custom.nextView(); true }
+        val select: () -> Boolean = { if (panel == null) Custom.nextView(); true }
         activity.onStartButton = start
         activity.onSelectButton = select
         onDispose {
@@ -150,7 +150,7 @@ fun HomeScreen(
             null -> {
                 // Name and details on one line, to save room (the Taco covers a lot of screen).
                 // Black & Gold shows the console's name in its own big heading instead.
-                if (view in setOf(HomeView.CAROUSEL, HomeView.BIG, HomeView.SMALL, HomeView.LIST)) androidx.compose.foundation.layout.BoxWithConstraints(
+                if (view in setOf(HomeView.CAROUSEL, HomeView.SMALL, HomeView.LIST)) androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val tf = fitFont(title, maxWidth * 0.55f, 20f, 12f)
@@ -314,14 +314,28 @@ private fun SystemsView(
     val addTitle = "Add your games"
     val addSub = if (scan.hasFolder) "No games found in that folder" else "Pick your games folder once"
 
-    if (view == HomeView.NEON || view == HomeView.STORE || view == HomeView.COMIC) {
+    if (view in setOf(HomeView.NEON, HomeView.NEON_GRID, HomeView.NEON_LIST,
+            HomeView.STORE, HomeView.STORE_GRID, HomeView.STORE_COUNTER,
+            HomeView.COMIC, HomeView.COMIC_GRID, HomeView.COMIC_SPLASH)) {
         val actions = HomeActions(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
             onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
         when (view) {
             HomeView.NEON -> NeonHome(actions)
+            HomeView.NEON_GRID -> NeonGridHome(actions)
+            HomeView.NEON_LIST -> NeonListHome(actions)
             HomeView.STORE -> StoreHome(actions)
+            HomeView.STORE_GRID -> StoreGridHome(actions)
+            HomeView.STORE_COUNTER -> StoreCounterHome(actions)
+            HomeView.COMIC_GRID -> ComicGridHome(actions)
+            HomeView.COMIC_SPLASH -> ComicSplashHome(actions)
             else -> ComicHome(actions)
         }
+        return
+    }
+    if (view == HomeView.GOLD_GRID || view == HomeView.GOLD_VAULT) {
+        val actions = HomeActions(systems, focusedId, first, onFocused, onOpenSystem, onPlayGame, onMenu, lastPlayed, onLastPlayed,
+            onOpenFavorites, onOpenRecent, onRandom, onOpenApps, onOpenSettings, onPickFolder, onSearch)
+        if (view == HomeView.GOLD_GRID) GoldGridHome(actions) else GoldVaultHome(actions)
         return
     }
     if (view == HomeView.GOLD) {
@@ -679,7 +693,7 @@ private fun SystemMenu(activity: MainActivity, system: GameSystem?, gameCount: I
             }
             if (here) add(Triple("nostart", "Stop always starting here", "Opens where you left off, as usual"))
         }
-        add(Triple("view", "Switch view", "Now: ${Custom.homeView.label}" + if (Custom.viewLocked) " (locked, Select won't change it)" else " (or press Select)"))
+        add(Triple("view", "Switch view", "Now: ${Custom.homeView.label} in ${Custom.theme.label} (or press Select)"))
         add(Triple("search", "Search all games", "Find any title across your library"))
         add(Triple("rescan", "Rescan games folder", "Check for newly added games"))
         add(Triple("az", "Sort A to Z", null))

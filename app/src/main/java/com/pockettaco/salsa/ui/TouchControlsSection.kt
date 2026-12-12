@@ -54,8 +54,7 @@ fun ButtonGuideSettings(activity: MainActivity) {
     val t = TouchControls
     val shown = t.hintStyle.value != "hidden"
     SettingSwitch("Show the bottom bar",
-        "The strip along the bottom of the screen that shows what A, B and Start do. The view switch stays " +
-            "either way; only Lock the view removes it.",
+        "The strip along the bottom of the screen that shows what A, B and Start do. The Select view switch stays either way.",
         shown) { on ->
         val style = if (on) "auto" else "hidden"
         t.hintStyle.value = style; st.touchHintStyle = style

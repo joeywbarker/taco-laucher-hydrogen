@@ -235,8 +235,7 @@ data class Hint(val key: String, val label: String, val button: com.pockettaco.s
 @Composable
 fun HintBar(activity: com.pockettaco.salsa.MainActivity, allHints: List<Hint>) {
     val touch = com.pockettaco.salsa.TouchControls
-    // With the bar turned off, the view switch still stays. It only goes away when the view is
-    // locked in Settings (the hint lists already leave it out then).
+    // With the bar turned off, the Select view switch still stays.
     val hints = if (touch.hintStyle.value == "hidden") allHints.filter { it.button == com.pockettaco.salsa.TacoButton.SELECT }
         else allHints
     if (hints.isEmpty()) return

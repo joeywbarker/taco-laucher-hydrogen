@@ -269,14 +269,13 @@ fun GameBrowser(
 private fun browserHints(activity: MainActivity, screen: Screen): List<Hint> {
     val touch = TouchControls.touchTips()
     val hold = TouchControls.hold.value
-    val viewOk = !Custom.viewLocked
     val back = Hint("B", "Back", TacoButton.B)
     return if (screen == Screen.Home) {
         val panel = TouchControls.homePanelOpen.value
         if (touch) listOfNotNull(
             if (panel) Hint("B", "Close", TacoButton.B) else Hint("", "👆 Tap to open" + if (hold) " · hold for menu" else ""),
             if (!panel) Hint("≡", "Menu", TacoButton.START) else null,
-            if (!panel && viewOk) Hint("◫", "View", TacoButton.SELECT) else null,
+            if (!panel) Hint("◫", "View", TacoButton.SELECT) else null,
         ) else listOfNotNull(
             Hint("A", "Open", TacoButton.A),
             if (panel) Hint("B", "Close", TacoButton.B) else null,
@@ -289,7 +288,7 @@ private fun browserHints(activity: MainActivity, screen: Screen): List<Hint> {
         if (touch) listOfNotNull(
             if (lists) Hint("", "👆 Tap to play" + if (hold) " · hold for menu" else "") else null,
             back,
-            if (screen is Screen.Games && viewOk) Hint("◫", "View", TacoButton.SELECT) else null,
+            if (screen is Screen.Games) Hint("◫", "View", TacoButton.SELECT) else null,
         ) else listOfNotNull(
             Hint("A", if (lists) "Play" else "Open", TacoButton.A),
             back,
@@ -664,7 +663,7 @@ private fun GameButtons(
             true
         }
         val start: () -> Boolean = { if (!open) current()?.let { menu(it) }; true }
-        val sel: () -> Boolean = { if (!open && !Custom.viewLocked) select?.invoke(); true }
+        val sel: () -> Boolean = { if (!open) select?.invoke(); true }
         activity.onFavoriteButton = fav
         activity.onStartButton = start
         activity.onSelectButton = sel
